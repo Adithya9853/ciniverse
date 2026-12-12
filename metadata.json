@@ -1,0 +1,8 @@
+{
+  "name": "CINEVERSE",
+  "description": "Every story begins with a discovery. Discover films that understand your taste, your mood, and the stories you love.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

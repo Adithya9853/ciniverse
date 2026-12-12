@@ -1,0 +1,2279 @@
+/* eslint-disable */
+// Depth Code Stream — Originkit
+
+// Delivered by Originkit · stack: nextjs
+"use client"
+
+/**
+ * SyntaxSquall — a wall of glowing, colour-coded code receding to a vanishing point
+ * past the right edge: crisp in a narrow focus band, melting into round bokeh on the
+ * near side and into long rainbow streaks as it rushes away.
+ *
+ * Built from the user's DepthCodeStream (builder Background template) and matched to
+ * their reference still (a 736×1308 AI render of a code wall). Every control of that
+ * file is kept, under its own key; the uniform names are the original's where the
+ * job is the same. What was measured from the still and changed:
+ *
+ * - Geometry. The rows meet at a vanishing point 0.40 composition heights past the
+ *   right edge and 0.10 above the middle (fitted to 113 row-slope windows, 3° median
+ *   error). The still is the 1200×800 composition's own world shown in a tall frame:
+ *   the 1200×800 frame is its middle band, so the horizon sits 40% down in both.
+ * - Type. Share Tech (the closest of 18 squared technical faces to "meanings" and
+ *   "setups"), seen 0.56× condensed at the focus by the wall's own foreshortening.
+ *   Rows are 0.143 composition heights apart at the focus, x-height 31% of a row.
+ *   Rows carry big words, garbled tokens, dense double lines and tall "barcode"
+ *   glyphs, as the still does.
+ * - Depth. Where the still piles glyphs on top of each other, this stacks whole walls
+ *   instead: two more walls of code stand behind the front one, sharing its vanishing
+ *   point. Each is farther, so its type is smaller, dimmer and focused at its own
+ *   distance; the front wall's glyphs block what is behind them, with a faint dark
+ *   rim, and the walls slide past each other with the pointer, the farthest most.
+ * - Colour. Sampled from the still: cyan and blue for the dense code, pink-white,
+ *   red, orange, yellow, green and pink for the words. Words, not the dense code,
+ *   are what bloom at the blurred ends, which is why both ends read as a rainbow
+ *   while the focus band reads cyan.
+ * - Depth of field. Round bokeh on the near side, streaks along the rows on the far
+ *   side, sharp hairlines across the black between rows.
+ * - Cost. The original sampled 14 anisotropic texture taps per pixel everywhere. It
+ *   now takes one tap where the wall is sharp; the blur is drawn at half resolution
+ *   with 8 trilinear taps, into a one-channel glyph atlas (one layer per row, so mips
+ *   never bleed between rows) or its 8:1 row-averaged twin for streaks. Per-row
+ *   scroll and typing are worked out on the CPU (256 rows), colours are a tiny strip
+ *   so colour controls stay live without redrawing any text. Paced to a steady 60 fps
+ *   at any refresh rate, paused off screen, pixel-budgeted with a resolution ladder,
+ *   and it rebuilds after a lost GPU context.
+ * - Interaction. The pointer is a magnifying glass over the code. Under it the wall
+ *   swells (a fisheye, every wall behind included) and pulls sharp through the
+ *   bokeh and streaks, with no outline: the glass fades out into the wall; the rest
+ *   of the wall dims a little. The line under the pointer is selected as in an editor: a pale
+ *   bar behind it, its type lit, slowed almost to a stop, and decoded: its glyphs
+ *   blank out and retype from just left of the pointer, each flashing as it lands,
+ *   again every couple of seconds while the pointer rests, and at once on a new line.
+ *   The focus band and the vanishing point drift after it. Leaving eases it all
+ *   back. Press and hold to surge: the code rushes toward the vanishing point and
+ *   the streaks stretch, easing back on release.
+ * - Framing. The original forced minWidth 1200 / minHeight 800. It now fills its
+ *   frame and contains the 1200×800 composition (CLAUDE.md, Framing). The
+ *   composition stays anchored to the right edge, so a wider frame or a lower Scale
+ *   opens more of the near wall and never reaches the vanishing line.
+ */
+import { useEffect, useRef, type CSSProperties } from "react"
+
+type RGBA = [number, number, number, number]
+
+const COLOR_CACHE = new Map<string, RGBA | null>()
+
+function parseColor(input: string | undefined, fallback: RGBA): RGBA {
+    if (typeof input !== "string") return fallback
+    let hit = COLOR_CACHE.get(input)
+    if (hit === undefined) {
+        hit = parseColorRaw(input)
+        COLOR_CACHE.set(input, hit)
+    }
+    return hit ?? fallback
+}
+
+function parseColorRaw(raw: string): RGBA | null {
+    let s = raw.trim()
+    const v = /^var\(\s*--[^,]+,\s*(.+)\)$/.exec(s)
+    if (v) s = v[1].trim()
+    if (s[0] === "#") {
+        const h = s.slice(1)
+        const x = (a: string) => parseInt(a, 16)
+        let r: number, g: number, b: number, a = 255
+        if (h.length === 3 || h.length === 4) {
+            r = x(h[0] + h[0]); g = x(h[1] + h[1]); b = x(h[2] + h[2])
+            if (h.length === 4) a = x(h[3] + h[3])
+        } else if (h.length === 6 || h.length === 8) {
+            r = x(h.slice(0, 2)); g = x(h.slice(2, 4)); b = x(h.slice(4, 6))
+            if (h.length === 8) a = x(h.slice(6, 8))
+        } else return null
+        const out: RGBA = [r / 255, g / 255, b / 255, a / 255]
+        return out.every(Number.isFinite) ? out : null
+    }
+    const m = /^(rgba?|hsla?)\(([^)]*)\)$/i.exec(s)
+    if (!m) return null
+    const parts = m[2].split(/[\s,/]+/).filter(Boolean)
+    if (parts.length < 3) return null
+    const num = (p: string, scale: number) =>
+        p.endsWith("%") ? (parseFloat(p) / 100) * scale : parseFloat(p)
+    const alpha = parts.length > 3 ? num(parts[3], 1) : 1
+    let rgb: [number, number, number]
+    if (m[1].toLowerCase().startsWith("rgb")) {
+        rgb = [num(parts[0], 255) / 255, num(parts[1], 255) / 255, num(parts[2], 255) / 255]
+    } else {
+        const hh = (((parseFloat(parts[0]) % 360) + 360) % 360) / 360
+        const ss = num(parts[1], 1), ll = num(parts[2], 1)
+        const q = ll < 0.5 ? ll * (1 + ss) : ll + ss - ll * ss
+        const p = 2 * ll - q
+        const f = (t: number) => {
+            t = (t + 1) % 1
+            if (t < 1 / 6) return p + (q - p) * 6 * t
+            if (t < 1 / 2) return q
+            if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
+            return p
+        }
+        rgb = [f(hh + 1 / 3), f(hh), f(hh - 1 / 3)]
+    }
+    const out: RGBA = [rgb[0], rgb[1], rgb[2], alpha]
+    return out.every(Number.isFinite) ? out.map((c) => Math.min(1, Math.max(0, c))) as RGBA : null
+}
+
+/** Tuning values: the look's constants, every one measured from or tuned against the still. */
+const ADVANCED_DEFAULTS = {
+    hover: 50,
+    grain: 0,
+    vignette: 15,
+    rowSize: 19,
+    vanishOut: 19,
+    vanishY: 5,
+    band: 24,
+    nearBlur: 45,
+    farBlur: 12,
+    streak: 100,
+    scroll: 313,
+    spread: 21,
+    nearGain: 100,
+    farGain: 235,
+    layerFade: 55,
+    layerBlur: 8,
+    glowSpread: 3,
+    brightness: 100,
+    typing: 30,
+    typeMs: 30,
+    flashMs: 200,
+    flashGain: 140,
+    focusShift: 15,
+    vanishShift: 8,
+    surge: 5,
+    parallax: 14,
+    lens: 18,
+    magnify: 35,
+    hoverSlow: 85,
+    wordShare: 22,
+    lineAlpha: 8,
+    seed: 7,
+}
+
+// ── moved controls (builder) ──
+/**
+ * Controls moved in the builder: into Advanced, out of it, or into groups of
+ * their own. The code reads each one where it was first written, so the props
+ * are put back in that shape before anything reads them.
+ */
+type Bag = Record<string, unknown>
+const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = {"into":{},"out":{"hover":"advanced"}}
+const GROUP_FALLBACKS: Record<string, Bag> = { advanced: ADVANCED_DEFAULTS }
+function withMovedControls<T extends object>(props: T): T {
+    const src = props as Bag
+    const out: Bag = { ...src }
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) out[k] = (src[g] as Bag | undefined)?.[k] ?? GROUP_FALLBACKS[g]?.[k]
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
+        if (out[k] !== undefined) out[g] = { ...((out[g] as Bag | undefined) ?? {}), [k]: out[k] }
+    }
+    return out as T
+}
+// ── /moved controls ──
+
+/**
+ * Text Colors group: the wall is syntax-highlighted code, so each colour class is named
+ * for the part of the code it paints, as in an editor theme. Plain Code and Variables
+ * fill the dense code; the readable words take the other six.
+ */
+const TEXT_COLORS_DEFAULTS = {
+    plainCode: "#2EC4F0",
+    variables: "#3A7BFF",
+    comments: "#EEDDF5",
+    keywords: "#FF4AB0",
+    strings: "#3DEB5A",
+    functions: "#E8DC48",
+    numbers: "#FF8A2E",
+    constants: "#FF2A3A",
+}
+type TextColors = typeof TEXT_COLORS_DEFAULTS
+
+/**
+ * The Text Colors group, falling back to where each colour lived before (the group's
+ * earlier hue-named keys, top-level Base / Accent Color, the Advanced colour rows), so
+ * instances set before still draw the same.
+ */
+function textColorsOf(p: Props): TextColors {
+    const g = (p.textColors ?? {}) as Bag
+    const a = (p.advanced ?? {}) as Bag
+    const pick = (k: keyof TextColors, ...legacy: unknown[]): string => {
+        for (const v of [g[k], ...legacy]) if (typeof v === "string") return v
+        return TEXT_COLORS_DEFAULTS[k]
+    }
+    return {
+        plainCode: pick("plainCode", g.code, p.baseColor),
+        variables: pick("variables", g.codeShade, a.blueColor),
+        comments: pick("comments", g.pale, a.whiteColor),
+        keywords: pick("keywords", g.pink, p.accentColor),
+        strings: pick("strings", g.green, a.greenColor),
+        functions: pick("functions", g.yellow, a.yellowColor),
+        numbers: pick("numbers", g.orange, a.orangeColor),
+        constants: pick("constants", g.red, a.redColor),
+    }
+}
+
+/** The words the still shows, readable in the wall among the garbled code. */
+const DEFAULT_WORDS = ["meanings", "setups", "aniings", "yomea", "aauldaup", "leannieebcess", "catalogue", "eccanings", "meaninggs", "setup"]
+
+/** Main-panel defaults. */
+const DEFAULTS = {
+    words: ["meanings","setups","aniings","yomea","aauldaup","leannieebcess","catalogue","eccanings","meaninggs","setup"],
+    background: "#020203",
+    scale: 293,
+    depth: 10,
+    focus: 0,
+    blur: 7,
+    glow: 100,
+    zoom: 100,
+    hover: 50,
+    lines: 10,
+    speed: 50,
+}
+
+/** Placement: where the wall sits in its frame and how it is turned. */
+const DEFAULT_PLACEMENT = { x: 0, y: 0, angle: 0, tilt: 0 }
+
+export interface SyntaxSquallProps {
+    /** Words that appear readable in the wall; the rest is generated code. */
+    words?: string[]
+    background?: string
+    /** Syntax colours of the code and the words, one per colour class. */
+    textColors?: Partial<TextColors>
+    /** Before Text Colors: now `textColors.plainCode`; still read if an instance set it. */
+    baseColor?: string
+    /** Before Text Colors: now `textColors.keywords`; still read if an instance set it. */
+    accentColor?: string
+    /** Text Size: how tall each row of code is (the original's `scale`). */
+    scale?: number
+    /** Depth: how far behind the front wall the two walls behind it stand. 0 is one wall. */
+    depth?: number
+    /** Where the wall is sharp, in % of the composition's width from its left. */
+    focus?: number
+    /** Strength of the depth of field on both sides of the focus. */
+    blur?: number
+    /** Soft light around the type. */
+    glow?: number
+    /** Scale: how big the wall draws in its frame. */
+    zoom?: number
+    placement?: Partial<typeof DEFAULT_PLACEMENT>
+    /** Strength of the pointer response: the reading lens, lit and paused line, focus pull, parallax. */
+    hover?: number
+    /** How hard a press makes the code rush away. 0 turns it off. */
+    /** Moved into Advanced to make room for Lines; still read here if an instance set it. */
+    surge?: number
+    /** Lines: how many lines of code fill the frame (spacing, and how full each wall is). */
+    lines?: number
+    speed?: number
+    advanced?: Partial<typeof ADVANCED_DEFAULTS>
+    style?: CSSProperties
+}
+type Props = SyntaxSquallProps
+
+/** The frame the composition was designed in (the intrinsic size below). */
+const REF_ASPECT = 1200 / 800
+const REF_HALF_W = 0.75
+const MAX_DPR = 2
+/** Drawn-pixel cap: the focus band's type wants ~1.4 device px per CSS px at 1200×800; the rest is soft. */
+const MAX_PIXELS = 2.0e6
+/** Resolution steps taken when the GPU runs long, and won back once it is quick. */
+const LADDER = [1, 0.85, 0.72, 0.6]
+const TIME_WRAP = 3600
+/**
+ * Where the glyphs show 0.56× their natural width: the still's focus column
+ * (x = 330 of 736), in composition heights from the centre. The wall's
+ * foreshortening widens them toward the near edge and squeezes them into bars
+ * toward the vanishing point, as in the still.
+ */
+const X_REF = -0.077
+const GLYPH_SQUEEZE = 0.56
+/** Focus pull: a critically damped spring that settles in ~150 ms, so the sharp band lands under the cursor. */
+const FOCUS_W = 5.8 / 0.15
+/** The vanishing point drifts more slowly with the pointer's height: secondary parallax. */
+const VP_W = 5.8 / 0.45
+/** The walls behind follow the pointer a little more lazily still, as depth does. */
+const PAR_W = 5.8 / 0.35
+/** Idle sway of the walls behind, as a share of Layer Parallax, so the depth reads untouched. */
+const PAR_IDLE = 0.35
+/** Line spacing (in type heights) at Lines 0 and at Lines 10. */
+const LINES_SPACE_MAX = 1.9
+const LINES_SPACE_MIN = 1.05
+/** Shares of the lines standing on the front wall and the middle one (the rest go farthest back). */
+/** Surge: rush in quickly, ease out slowly. Scroll multiplier and a floor so it rushes at Speed 0 too. */
+const SURGE_IN = 0.25
+const SURGE_OUT = 0.7
+const SURGE_SPEED = 4
+const SURGE_FLOOR = 2.5
+/** Decode under the pointer: glyphs retyped per run, how many cells left of the pointer it starts, and how often it repeats (s). */
+const DECODE_LEN = 16
+const DECODE_LEAD = 3
+const DECODE_EVERY = 2.4
+
+/** Glyph atlas: 24 rows of code, each a 2D-array layer 32 row-heights long, wrapping seamlessly. */
+const ATLAS_ROWS = 24
+const ATLAS_U = 32
+/** Screen rows map onto atlas rows through a 256-entry table (shuffle + per-row scroll). */
+const ROW_TABLE = 256
+/** Colour strip cells, in atlas texels. */
+const CELL_TX = 8
+/** Streak atlas: texels of the glyph atlas averaged into one, along the row. */
+const STREAK_K = 8
+/** Hairline stretches per atlas row (each 4 row-heights long). */
+const HAIR_SEGS = 8
+const FONT_FAMILY = "Share Tech"
+const FONT_STACK = `"Share Tech", "Roboto Condensed", "Arial Narrow", sans-serif`
+const FONT_HREF = "https://fonts.googleapis.com/css2?family=Share+Tech&display=block"
+const GLYPHS = "aeinoulgpsdtcmnbvwyhrkq"
+const BAR_GLYPHS = "lI1ijtfdbhkl|"
+/** Colour classes (the Text Colors group, in order): plain code, variables, comments, keywords, strings, functions, numbers, constants. */
+const WORD_WEIGHTS = [5, 12, 34, 16, 9, 7, 5, 12]
+const CODE_WEIGHTS = [46, 34, 7, 3, 3, 2, 1, 4]
+
+/*
+ * The wall. World space is composition heights, origin at the composition's
+ * centre, y up, the reference frame spanning x ±0.75 and y ±0.5. With
+ * s = xVP − x the distance to the vanishing line, the wall's coordinates are
+ *   u = (sr²/rowH)(1/s − 1/sr)   along a row (toward the vanishing point)
+ *   v = (y − yVP)·sr/(s·rowH)    across rows (one unit per row)
+ * so glyphs are true to the atlas at s = sr. Depth of field is linear in screen x
+ * on a receding plane (CoC ∝ |1/z − 1/zf| ∝ |s − sf|): a disc on the near side,
+ * plus a streak along the rows (pure u) on the far side.
+ */
+const FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+uniform vec2 uRes;
+uniform vec2 uCenter;
+uniform float uSpx;
+uniform vec4 uPlace;
+uniform float uPxCss;
+uniform float uGrainPx;
+uniform sampler2DArray uCov;
+uniform sampler2DArray uStrip;
+uniform sampler2DArray uCovS;
+uniform highp sampler2D uRows;
+uniform highp sampler2D uHair;
+uniform float uSr;
+uniform float uRowH;
+uniform float uRowTx;
+uniform float uBand;
+uniform float uNearK;
+uniform float uFarK;
+uniform float uStreak;
+uniform float uNearGain;
+uniform float uFarGain;
+uniform float uGlow;
+uniform float uGlowSpread;
+uniform float uBright;
+uniform float uTypeS;
+uniform float uFlashS;
+uniform float uFlashGain;
+uniform float uLine;
+uniform vec3 uLineC;
+uniform vec3 uBg;
+uniform float uGrain;
+uniform float uVignette;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform float uHover;
+uniform float uFocusX;
+uniform vec2 uVp;
+uniform float uSurge;
+uniform sampler2D uHalf;
+uniform sampler2D uBack;
+uniform vec2 uHalfUv;
+uniform vec2 uBackUv;
+uniform vec2 uLayerK;
+uniform vec2 uLayerDim;
+uniform float uLayers;
+uniform float uLayerSoft;
+uniform vec2 uPar;
+uniform float uSpace;
+uniform float uBackShare;
+uniform float uLensR;
+uniform float uMag;
+out vec4 outColor;
+
+const float ATLAS_U = ${ATLAS_U.toFixed(1)};
+const float ROW_TABLE = ${ROW_TABLE.toFixed(1)};
+const float CELLS = 96.0;
+const float CELL = ATLAS_U / CELLS;
+const float HAIR_SEGS = ${HAIR_SEGS.toFixed(1)};
+const int TAPS = 8;
+// Taps for each wall behind: always soft, so fewer do.
+const int BACK_TAPS = 5;
+// How strongly a glyph blocks the walls behind it, and the dark rim round sharp ones.
+const float KNOCK = 1.6;
+const float RIM = 0.7;
+// How fully a front line's strip hides the walls behind it (after KNOCK, 1 = fully).
+const float SLAT = 0.62;
+// Share of the near/far brightness boost the walls behind get.
+const float LAYER_BOOST = 0.1;
+// How much the walls behind fade toward the vanishing point.
+const float LAYER_FAR_FADE = 0.75;
+// The main pass hands over to the half-res blur from this blur (px) over the next 1.5 px;
+// the half-res pass starts a little earlier so the upsample never reads an empty texel.
+const float HALF_FROM = 1.5;
+const float BLUR_MIN = 1.0;
+// World x past which the near blur holds (the composition spans x ±0.75).
+const float NEAR_LIMIT = -0.9;
+// Most distance past the sharp band (world units) that still adds blur.
+const float DOF_MAX = 0.62;
+const float PERSP = 2.2;
+const float GOLDEN = 2.39996323;
+// Surge: extra streak, in composition heights, near the focus and per unit of distance from it.
+const float SURGE_BASE = 0.015;
+const float SURGE_SLOPE = 0.22;
+// Light of a run once blurred, per unit of its heat (strip alpha): code ~0.25, words 2.8.
+const float HEAT_LO = 0.04;
+const float HEAT_SPAN = 2.75;
+// Reading lens: how much the wall outside it dims at full hover, and how much brighter
+// the line under the pointer gets.
+const float LENS_DIM = 0.3;
+const float LIT_GAIN = 1.6;
+// The selected line's bar behind its type.
+const float HL_BAR = 0.08;
+
+uint hu(uint x) {
+    x ^= x >> 16u; x *= 0x7feb352du;
+    x ^= x >> 15u; x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+// Frame (buffer px, GL y up) → world (y down here). Inverts the offset, then Tilt, then Angle.
+vec2 worldOf(vec2 frag, out bool ok) {
+    vec2 p = vec2(frag.x - uCenter.x, uCenter.y - frag.y);
+    float D = PERSP * uSpx;
+    float den = D * uPlace.z + p.y * uPlace.w;
+    ok = den > 1e-3 * D;
+    float v = p.y * D / max(den, 1e-3 * D);
+    float u = p.x * (D - v * uPlace.w) / D;
+    vec2 q = vec2(u * uPlace.x + v * uPlace.y, -u * uPlace.y + v * uPlace.x);
+    return q / uSpx;
+}
+
+// Per screen row (two texels, built on the CPU each frame): its scroll offset, atlas row
+// and depth slot (which wall it stands on), then its typing run (first cell, length,
+// seconds since it started; c0 < 0 if none).
+int rowIndex(float row) {
+    return int(row - ROW_TABLE * floor(row / ROW_TABLE));
+}
+vec4 rowData(float row) {
+    return texelFetch(uRows, ivec2(rowIndex(row) * 2, 0), 0);
+}
+
+// Lines sit uSpace type-heights apart, the type filling the middle one of each. v is in
+// type-heights; returns the line, and in f where v falls in its type (0..1 inside it).
+float lineOf(float v, out float f) {
+    float row = floor(v / uSpace);
+    f = v - row * uSpace - 0.5 * (uSpace - 1.0);
+    return row;
+}
+
+// The reading lens round the pointer: 1 at its middle, 0 outside. An oval, wider along
+// the rows than across them, so it holds a few words of a line, not a column.
+float lensShape(vec2 w) {
+    if (uLensR <= 0.0) return 0.0;
+    vec2 d = w - uMouse;
+    d.x *= 0.6;
+    return 1.0 - smoothstep(0.35 * uLensR, uLensR, length(d));
+}
+
+// The glass: points under the lens are read from nearer its middle, so the code there
+// swells. Stays one-to-one along every ray from the pointer for uMag up to 0.45.
+vec2 magnify(vec2 w) {
+    float m = clamp(uHover, 0.0, 1.0) * uMag;
+    if (m <= 0.0) return w;
+    return uMouse + (w - uMouse) * (1.0 - m * lensShape(w));
+}
+
+// The wall under a world point: its coordinates t (u along, v across), the Jacobian
+// (ju = du/dx, jv = dv/dy, jx = dv/dx), and the depth of field there: near/far
+// distances past the sharp band, CoC radius b and streak length L (world units).
+struct Wall { vec2 t; float ju; float jv; float jx; float dn; float df; float b; float L; };
+
+// k is the wall's depth relative to the front one. A parallel wall k times as far away
+// shares the vanishing line; at the same screen point its coordinates are simply k times
+// the front wall's (smaller type), and it sits as far away as the front wall does at
+// distance s/k from the vanishing line, which is what its depth of field reads.
+Wall wallAt(vec2 w, float s, float k) {
+    Wall o;
+    float sr = uSr;
+    float rh = uRowH;
+    float is = 1.0 / s;
+    o.t = k * vec2(sr * sr / rh * (is - 1.0 / sr), (w.y - uVp.y) * sr * is / rh);
+    o.ju = k * sr * sr / rh * is * is;
+    o.jv = k * sr * is / rh;
+    o.jx = o.t.y * is;
+    // Past the composition's left edge (a wide frame, a lower Scale) the bokeh stops growing,
+    // so the wall that opens there carries on like the edge instead of blowing out to grey.
+    float d = max(uVp.x - s / k, NEAR_LIMIT) - uFocusX;
+    float hb = 0.5 * uBand;
+    // Blur stops growing a little past what the default framing shows, so racking the focus
+    // to one edge never smears the other into shards.
+    o.dn = min(max(0.0, -d - hb), DOF_MAX);
+    o.df = min(max(0.0, d - hb), DOF_MAX);
+    o.b = uNearK * o.dn + uFarK * o.df;
+    o.L = uStreak * o.df + uSurge * (SURGE_BASE + SURGE_SLOPE * abs(d));
+    // Through the reading lens the wall is sharp, wherever the focus band is.
+    float lens = clamp(uHover, 0.0, 1.0) * lensShape(w);
+    o.b *= 1.0 - lens;
+    o.L *= 1.0 - lens;
+    return o;
+}
+
+// Brightness a wall's light is shown at: extra light in the near bokeh and far streaks.
+float wallGain(Wall o) {
+    return uBright * (1.0 + uNearGain * smoothstep(0.0, 0.45, o.dn) + uFarGain * smoothstep(0.0, 0.5, o.df));
+}
+
+#if defined(BLUR_PASS) || defined(BACK_PASS)
+
+// One wall, blurred: rgb is its light (heat-weighted), a its mean glyph coverage, which
+// is how much of whatever lies behind it the wall blocks.
+vec4 blurWall(Wall o, float pxw, float rowOff, float slot, int n) {
+    float bpx = (o.b + 0.35 * o.L) / pxw;
+    // Keep a quarter row of detail across the rows unless the blur spans more.
+    float fvMax = max(0.25, 0.8 * o.jv * o.b);
+    float pu = o.ju * pxw;
+    float pv = o.jv * pxw;
+    float Lu = o.L * o.ju;
+    float bu = 2.0 * o.b * o.ju;
+    float bv = 2.0 * o.b * o.jv;
+    float fn = float(n);
+    float fu;
+    float fv;
+    bool streak = Lu > 2.0 * max(bu, bv);
+    if (streak) {
+        // Along a row: taps into the 8:1 streak atlas, each reaching 8 footprints along the
+        // row, spaced to span the streak (more blur across the rows if that is capped).
+        fv = clamp(max(max(bv * 0.35, pv), Lu / (8.0 * fn)), 1.0 / uRowTx, fvMax);
+        fu = 8.0 * fv;
+    } else {
+        // Round bokeh: an isotropic disc, footprint matched to the tap spacing.
+        float sp = inversesqrt(fn);
+        fv = min(max(bv * sp * 1.5, pv), fvMax);
+        fu = max(max(bu * sp, pu), fv);
+    }
+    float lod = log2(max(fv * uRowTx, 1e-3));
+    float lodS = max(log2(max(fu * uRowTx, 1e-3)) - 3.0, 0.0);
+    // Blurred light keeps each run's heat: words are far brighter light than code, so a
+    // smeared word stays a saturated streak while smeared code sinks toward black.
+    float blurAmt = smoothstep(0.6, 6.0, bpx);
+    vec4 acc = vec4(0.0);
+    // A fixed count per wall: a count that steps with the blur leaves seams where it steps.
+    for (int i = 0; i < TAPS; i++) {
+        if (i >= n) break;
+        float fi = float(i);
+        float r = sqrt((fi + 0.5) / fn);
+        float a = fi * GOLDEN;
+        float ox = o.b * r * cos(a) + o.L * ((fi + 0.5) / fn - 0.5);
+        float oy = o.b * r * sin(a);
+        vec2 tt = o.t + vec2(o.ju * ox, o.jx * ox + o.jv * oy);
+        float f;
+        vec4 rdt = rowData(lineOf(tt.y, f) + rowOff);
+        float ut = (tt.x - rdt.x) / ATLAS_U;
+        vec3 uvw = vec3(ut, 1.0 - clamp(f, 0.0, 1.0), rdt.y);
+        // Only this wall's lines, and only within the band their type fills.
+        // The front wall's lines are picked on the CPU (z); each wall behind keeps a share of its own.
+        bool mine = slot < 0.5 ? rdt.z < 0.5 : rdt.w < uBackShare;
+        float on = mine && f > 0.0 && f < 1.0 ? 1.0 : 0.0;
+        float c = on * (streak ? textureLod(uCovS, uvw, lod).r : textureLod(uCov, uvw, lod).r);
+        vec4 k = textureLod(uStrip, vec3(ut, 0.5, rdt.y), lodS);
+        acc += vec4(k.rgb * (c * mix(1.0, HEAT_LO + k.a * HEAT_SPAN, blurAmt)), c);
+    }
+    return acc / fn;
+}
+
+#endif
+
+#ifdef BLUR_PASS
+// Half resolution: the front wall where it is blurred. Each texel shades the centre of a
+// 2×2 block of frame pixels; the main pass upsamples it. Alpha is its glyph coverage.
+void main() {
+    vec2 frag = floor(gl_FragCoord.xy) * 2.0 + 1.0;
+    bool ok;
+    vec2 w = worldOf(frag, ok);
+    w.y = -w.y;
+    w = magnify(w);
+    // World per frame pixel (neighbouring texels are two pixels apart); before any branch.
+    float pxw = max(max(length(dFdx(w)), length(dFdy(w))) * 0.5, 1e-6);
+    vec4 front = vec4(0.0);
+    float s = uVp.x - w.x;
+    if (ok && s > 1e-4) {
+        Wall o = wallAt(w, s, 1.0);
+        if ((o.b + 0.35 * o.L) / pxw > BLUR_MIN) front = blurWall(o, pxw, 0.0, 0.0, TAPS);
+    }
+    // Light runs past 1 (heat); stored as sqrt(light / 4) to keep the dark end precise in 8 bits.
+    outColor = vec4(sqrt(clamp(front.rgb * 0.25, 0.0, 1.0)), clamp(front.a, 0.0, 1.0));
+}
+#endif
+
+#ifdef BACK_PASS
+// Quarter resolution: the walls behind the front one, farthest first, each blocking the
+// one behind it where its own type is. They are never sharper than a few pixels, so a
+// texel per 4×4 block of the frame is plenty. They slide against the front wall with the
+// pointer (parallax: the farther, the more), take the depth of field of their own
+// distance, and fade with distance.
+void main() {
+    vec2 frag = floor(gl_FragCoord.xy) * 4.0 + 2.0;
+    bool ok;
+    vec2 w = worldOf(frag, ok);
+    w.y = -w.y;
+    w = magnify(w);
+    float pxw = max(max(length(dFdx(w)), length(dFdy(w))) * 0.25, 1e-6);
+    vec3 back = vec3(0.0);
+    if (ok) {
+        for (int L = 2; L >= 1; L--) {
+            if (float(L) > uLayers) continue;
+            float k = L == 1 ? uLayerK.x : uLayerK.y;
+            float behind = 1.0 - 1.0 / k;
+            vec2 wl = w + uPar * behind;
+            float sl = uVp.x - wl.x;
+            if (sl <= 1e-4) continue;
+            Wall o = wallAt(wl, sl, k);
+            o.b = max(o.b, max(uLayerSoft * behind, 3.0 * pxw));
+            vec4 c = blurWall(o, pxw, float(L) * 83.0, float(L), BACK_TAPS);
+            float dim = L == 1 ? uLayerDim.x : uLayerDim.y;
+            // Only part of the bokeh and streak boost: distance should quiet a wall, not light it up.
+            float gain = uBright * (1.0 + LAYER_BOOST * (uNearGain * smoothstep(0.0, 0.45, o.dn) + uFarGain * smoothstep(0.0, 0.5, o.df)));
+            // Farther along the wall is farther away still: the walls behind fade toward the
+            // vanishing point, so the far side keeps the still's black between its streaks.
+            dim *= 1.0 - LAYER_FAR_FADE * smoothstep(0.0, 0.5, o.df);
+            back = c.rgb * (gain * dim) + back * (1.0 - min(c.a * KNOCK, 1.0));
+        }
+    }
+    outColor = vec4(sqrt(clamp(back * 0.25, 0.0, 1.0)), 1.0);
+}
+#endif
+
+#if !defined(BLUR_PASS) && !defined(BACK_PASS)
+void main() {
+    bool ok;
+    vec2 w = worldOf(gl_FragCoord.xy, ok);
+    w.y = -w.y;
+    w = magnify(w);
+    // World per buffer px, perspective included; taken before any branch.
+    vec2 wx = dFdx(w);
+    vec2 wy = dFdy(w);
+    float pxw = max(max(length(wx), length(wy)), 1e-6);
+    vec2 huv = gl_FragCoord.xy * uHalfUv;
+    vec3 col = uBg;
+    float s = uVp.x - w.x;
+
+    if (ok) {
+        // How much of the walls behind the front wall's type blocks here (with a dark rim
+        // round sharp glyphs, so a word plainly sits in front of what is behind it).
+        float block = 0.0;
+        // Outside the reading lens the wall dims a little, so the lens reads as the focus.
+        float spot = 1.0 - LENS_DIM * clamp(uHover, 0.0, 1.0) * (1.0 - lensShape(w));
+        if (s > 1e-4) {
+            Wall o = wallAt(w, s, 1.0);
+            vec2 t = o.t;
+            float bpx = (o.b + 0.35 * o.L) / pxw;
+            float fl;
+            float row = lineOf(t.y, fl);
+            vec4 rd = rowData(row);
+            float uc = (t.x - rd.x) / ATLAS_U;
+            // This line stands on the front wall, and the pixel is within its type's band.
+            float onRow = rd.z < 0.5 && fl > 0.0 && fl < 1.0 ? 1.0 : 0.0;
+
+            // Sharp, or barely soft: one anisotropic tap through the wall's own Jacobian (no
+            // seams at row changes), its footprint widened by the blur. Past that, the half-res
+            // pass. Everything that only shows on sharp type (glow, typing) is skipped there.
+            float wHalf = smoothstep(HALF_FROM, HALF_FROM + 1.5, bpx);
+            vec3 acc = vec3(0.0);
+            vec3 glowC = vec3(0.0);
+            if (wHalf < 1.0) {
+                vec4 strip0 = textureLod(uStrip, vec3(uc, 0.5, rd.y), 0.0);
+                vec2 gx = vec2(o.ju * wx.x, o.jx * wx.x + o.jv * wx.y);
+                vec2 gy = vec2(o.ju * wy.x, o.jx * wy.x + o.jv * wy.y);
+                float k = 1.0 + bpx;
+                vec3 uvw = vec3(uc, 1.0 - clamp(fl, 0.0, 1.0), rd.y);
+                float c = onRow * textureGrad(uCov, uvw, vec2(gx.x / ATLAS_U, -gx.y) * k, vec2(gy.x / ATLAS_U, -gy.y) * k).r;
+
+                // Typing flicker: a run on some rows retypes left to right, each glyph flashing as it lands.
+                float typeMul = 1.0;
+                vec4 ty = texelFetch(uRows, ivec2(rowIndex(row) * 2 + 1, 0), 0);
+                if (ty.x >= 0.0) {
+                    float cell = floor(fract(uc) * CELLS);
+                    float kc = mod(cell - ty.x, CELLS);
+                    if (kc < ty.y) {
+                        float dt = ty.z - kc * uTypeS;
+                        typeMul = dt < 0.0 ? 0.0 : 1.0 + (uFlashGain - 1.0) * exp(-dt / max(uFlashS, 1e-3));
+                    }
+                }
+                typeMul = mix(1.0, typeMul, 1.0 - smoothstep(0.6, 2.0, bpx));
+                acc = strip0.rgb * (c * (1.0 - wHalf) * typeMul);
+                block = c * (1.0 - wHalf);
+
+                // Glow: the type's own halo, from a few mips up. Where the wall is blurred the
+                // blur is the glow, and a wide mip there would only wash each row into a band.
+                float glowW = 1.0 - smoothstep(0.6, 3.0, bpx);
+                if (glowW > 0.0) {
+                    float lodG = log2(max(min(length(gx), length(gy)) * uRowTx, 1e-3)) + uGlowSpread;
+                    float gc = onRow * textureLod(uCov, uvw, lodG).r * glowW;
+                    glowC = textureLod(uStrip, vec3(uc, 0.5, rd.y), max(lodG - 3.0, 0.0)).rgb * gc;
+                    block = max(block, gc * RIM);
+                }
+            }
+            if (wHalf > 0.0) {
+                vec4 hv = texture(uHalf, huv);
+                acc += hv.rgb * hv.rgb * 4.0 * wHalf;
+                block += hv.a * wHalf;
+            }
+
+            // Each front line is a strip the walls behind pass under: deeper lines show only in
+            // the gaps between front lines, so no line of type ever runs across another.
+            float edge = 0.12 + o.b * o.jv;
+            float band = rd.z < 0.5 ? smoothstep(-0.12 - edge, -0.12 + edge, fl) * (1.0 - smoothstep(1.12 - edge, 1.12 + edge, fl)) : 0.0;
+            block = max(block, band * SLAT);
+
+            // The line under the pointer is selected: its type lights up (it also slows and
+            // retypes, on the CPU) and a pale bar sits behind it, both fading along the row.
+            vec2 mq = uMouse - uVp;
+            float lit = 0.0;
+            float bar = 0.0;
+            if (uHover > 0.0 && mq.x < -1e-4) {
+                float mrow = floor(mq.y * uSr / (-mq.x * uRowH) / uSpace);
+                float dm = (w.x - uMouse.x) / 0.6;
+                float onLine = step(abs(row - mrow), 0.5);
+                lit = min(uHover, 1.5) * onLine * exp(-dm * dm);
+                bar = clamp(uHover, 0.0, 1.0) * onLine * exp(-dm * dm * 0.25) *
+                    smoothstep(-0.3, 0.0, fl) * (1.0 - smoothstep(1.0, 1.3, fl));
+            }
+            col += uLineC * (HL_BAR * bar);
+            col += (acc + glowC * uGlow) * (wallGain(o) * spot * (1.0 + LIT_GAIN * lit));
+
+            // Hairlines between lines: sharp everywhere, as in the still, fading where lines crowd.
+            float rowPx = uSpace / max(o.jv * pxw, 1e-6);
+            float fv = fract(t.y / uSpace);
+            float dl = min(fv, 1.0 - fv) * rowPx / uPxCss;
+            float line = smoothstep(3.0, 9.0, rowPx / uPxCss) * (1.0 - smoothstep(0.25, 0.9, dl));
+            if (line > 0.0) {
+                // Each row's rule comes and goes in stretches a few rows long, about half of them dark.
+                float hair = texelFetch(uHair, ivec2(int(fract(uc) * HAIR_SEGS), int(rd.y)), 0).r;
+                col += uLineC * (uLine * hair * line);
+            }
+        }
+        if (uLayers > 0.0) {
+            vec3 hb = texture(uBack, gl_FragCoord.xy * uBackUv).rgb;
+            col += hb * hb * 4.0 * spot * (1.0 - clamp(block * KNOCK, 0.0, 1.0));
+        }
+    }
+
+    // Vignette and grain stay on the frame. Grain cells are whole buffer px, ~1 CSS px.
+    vec2 fuv = gl_FragCoord.xy / max(uRes, vec2(1.0));
+    float vd = length((fuv - 0.5) * 2.0) / 1.4142;
+    col *= 1.0 - uVignette * smoothstep(0.35, 1.0, vd);
+    if (uGrain > 0.0) {
+        vec2 gp = floor(gl_FragCoord.xy / uGrainPx);
+        uint gh = hu(uint(int(gp.x)) * 0x8da6b343u ^ uint(int(gp.y)) * 0xd8163841u ^ uint(int(uTime * 24.0)) * 0xcb1ab31fu);
+        col += (float(gh) * (1.0 / 4294967295.0) - 0.5) * uGrain * 0.12;
+    }
+    // Light past 1 keeps its hue (scaled by its brightest channel) and bleeds only a little
+    // toward the per-channel clip, which gives the still's yellow cores in orange bokeh
+    // without turning every bright streak white.
+    float mc = max(max(col.r, col.g), col.b);
+    if (mc > 1.0) col = mix(col / mc, min(col, vec3(1.0)), clamp((mc - 1.0) * 0.25, 0.0, 0.5));
+    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+#endif
+`
+
+const VERT = `#version 300 es
+in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`
+
+/** Every uniform set from props: uploaded together on a prop change or resize, never per frame. */
+const PROP_UNIFORMS = [
+    "uRes", "uCenter", "uSpx", "uPlace", "uPxCss", "uGrainPx", "uCov", "uStrip", "uRows", "uHalf", "uCovS",
+    "uHalfUv", "uSr", "uRowH", "uRowTx", "uBand", "uNearK", "uFarK", "uStreak", "uNearGain",
+    "uFarGain", "uGlow", "uGlowSpread", "uBright", "uTypeS", "uFlashS", "uFlashGain", "uLine",
+    "uLineC", "uBg", "uGrain", "uVignette", "uHair", "uBack", "uLayerK", "uLayerDim", "uLayers",
+    "uLayerSoft", "uBackUv", "uSpace", "uBackShare", "uLensR", "uMag",
+] as const
+/** The few that move every frame. */
+const FRAME_UNIFORMS = ["uTime", "uMouse", "uHover", "uFocusX", "uVp", "uSurge", "uPar"] as const
+type UniformName = (typeof PROP_UNIFORMS)[number] | (typeof FRAME_UNIFORMS)[number]
+
+interface TimerExt {
+    TIME_ELAPSED_EXT: number
+    GPU_DISJOINT_EXT: number
+}
+
+/** One program, its uniform locations, and the per-frame values last uploaded to it. */
+interface Pass {
+    prog: WebGLProgram
+    u: Record<UniformName, WebGLUniformLocation | null>
+    last: Float64Array
+}
+
+interface GLState {
+    gl: WebGL2RenderingContext
+    /** The half-res front blur, the quarter-res walls behind, then the full-res wall. */
+    blur: Pass
+    back: Pass
+    main: Pass
+    timer: TimerExt | null
+    pending: WebGLQuery[]
+    cov: WebGLTexture | null
+    /** The atlas averaged 8:1 along the rows: streak taps with the anisotropy built in. */
+    covS: WebGLTexture | null
+    strip: WebGLTexture | null
+    rows: WebGLTexture | null
+    hair: WebGLTexture | null
+    half: WebGLTexture | null
+    /** The walls behind the front one, composited, at quarter resolution. */
+    backTex: WebGLTexture | null
+    fbo: WebGLFramebuffer | null
+    fboB: WebGLFramebuffer | null
+    backW: number
+    backH: number
+    halfW: number
+    halfH: number
+    /** Texels per atlas row: 128, or 64 where 4096-wide textures are not allowed. */
+    rowTx: number
+    /** Keys of what the textures hold, so each is rebuilt only when its inputs change. */
+    covKey: string
+    stripKey: string
+    tableKey: string
+}
+
+function buildGL(gl: WebGL2RenderingContext): GLState | null {
+    const sh = (type: number, src: string) => {
+        const s = gl.createShader(type)
+        if (!s) return null
+        gl.shaderSource(s, src)
+        gl.compileShader(s)
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+            if (!gl.isContextLost()) console.error("SyntaxSquall shader:", gl.getShaderInfoLog(s))
+            gl.deleteShader(s)
+            return null
+        }
+        return s
+    }
+    const vs = sh(gl.VERTEX_SHADER, VERT)
+    if (!vs) return null
+    const link = (defines: string): Pass | null => {
+        const fs = sh(gl.FRAGMENT_SHADER, FRAG.replace("\n", "\n" + defines))
+        const prog = gl.createProgram()
+        if (!fs || !prog) return null
+        gl.attachShader(prog, vs)
+        gl.attachShader(prog, fs)
+        gl.bindAttribLocation(prog, 0, "aPos")
+        gl.linkProgram(prog)
+        gl.deleteShader(fs)
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            if (!gl.isContextLost()) console.error("SyntaxSquall link:", gl.getProgramInfoLog(prog))
+            return null
+        }
+        const u = {} as Record<UniformName, WebGLUniformLocation | null>
+        for (const n of PROP_UNIFORMS) u[n] = gl.getUniformLocation(prog, n)
+        for (const n of FRAME_UNIFORMS) u[n] = gl.getUniformLocation(prog, n)
+        gl.useProgram(prog)
+        gl.uniform1i(u.uCov, 0)
+        gl.uniform1i(u.uStrip, 1)
+        gl.uniform1i(u.uRows, 2)
+        gl.uniform1i(u.uHalf, 3)
+        gl.uniform1i(u.uCovS, 4)
+        gl.uniform1i(u.uHair, 5)
+        gl.uniform1i(u.uBack, 6)
+        return { prog, u, last: new Float64Array(10).fill(NaN) }
+    }
+    const blur = link("#define BLUR_PASS\n")
+    const backP = link("#define BACK_PASS\n")
+    const main = link("")
+    gl.deleteShader(vs)
+    if (!blur || !backP || !main) return null
+    const buf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    const maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048
+    const rowTx = maxTex >= ATLAS_U * 128 ? 128 : 64
+    const rows = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, rows)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, ROW_TABLE * 2, 1, 0, gl.RGBA, gl.FLOAT, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    const hair = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE5)
+    gl.bindTexture(gl.TEXTURE_2D, hair)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    const half = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, half)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    const backTex = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE6)
+    gl.bindTexture(gl.TEXTURE_2D, backTex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return {
+        gl,
+        blur,
+        back: backP,
+        main,
+        timer: gl.getExtension("EXT_disjoint_timer_query_webgl2") as TimerExt | null,
+        pending: [],
+        cov: null,
+        covS: null,
+        strip: null,
+        rows,
+        hair,
+        half,
+        backTex,
+        fbo: gl.createFramebuffer(),
+        fboB: gl.createFramebuffer(),
+        halfW: 0,
+        halfH: 0,
+        backW: 0,
+        backH: 0,
+        rowTx,
+        covKey: "",
+        stripKey: "",
+        tableKey: "",
+    }
+}
+
+/** (Re)allocates the half-res front blur and quarter-res back-wall targets for a buffer of bw × bh. */
+function sizeHalf(g: GLState, bw: number, bh: number) {
+    const hw = Math.max(1, Math.ceil(bw / 2))
+    const hh = Math.max(1, Math.ceil(bh / 2))
+    if (hw === g.halfW && hh === g.halfH) return
+    const qw = Math.max(1, Math.ceil(bw / 4))
+    const qh = Math.max(1, Math.ceil(bh / 4))
+    const gl = g.gl
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, g.half)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, hw, hh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.activeTexture(gl.TEXTURE6)
+    gl.bindTexture(gl.TEXTURE_2D, g.backTex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, qw, qh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.half, 0)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.fboB)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.backTex, 0)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    g.halfW = hw
+    g.halfH = hh
+    g.backW = qw
+    g.backH = qh
+}
+
+/** A seeded generator (mulberry32), so a seed always draws the same wall. */
+function rng(seed: number): () => number {
+    let a = (seed * 2654435761 + 1013904223) >>> 0
+    return () => {
+        a = (a + 0x6d2b79f5) >>> 0
+        let t = a
+        t = Math.imul(t ^ (t >>> 15), t | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+}
+
+function pickClass(r: number, weights: number[]): number {
+    let total = 0
+    for (const w of weights) total += w
+    let x = r * total
+    for (let i = 0; i < weights.length; i++) {
+        x -= weights[i]
+        if (x <= 0) return i
+    }
+    return 0
+}
+
+/**
+ * One run of text on an atlas row: its extent in texels (may pass the wrap), colour
+ * class, brightness in focus, and heat (how bright its light is once blurred).
+ */
+interface Run {
+    x0: number
+    x1: number
+    cls: number
+    lum: number
+    heat: number
+}
+
+interface Atlas {
+    cov: Uint8Array
+    covS: Uint8Array
+    runs: Run[][]
+}
+
+/**
+ * Draws the 24 rows of code (white on black) and returns the glyph coverage as one
+ * byte per texel, one row per layer, plus the runs that colour it. Runs are big
+ * words, garbled tokens, dense ghosted double lines and tall barcode glyphs, mixed
+ * per row as the still mixes them.
+ */
+function drawAtlas(rowTx: number, words: string[], seed: number, wordShare: number, family: string): Atlas | null {
+    if (typeof document === "undefined") return null
+    const R = rowTx
+    const W = ATLAS_U * R
+    const c = document.createElement("canvas")
+    c.width = W
+    c.height = ATLAS_ROWS * R
+    const ctx = c.getContext("2d", { willReadFrequently: true })
+    if (!ctx) return null
+    const rnd = rng(seed)
+    ctx.fillStyle = "#000"
+    ctx.fillRect(0, 0, c.width, c.height)
+    ctx.fillStyle = "#fff"
+    ctx.textBaseline = "alphabetic"
+    ctx.textAlign = "left"
+    const list = words.map((w) => String(w ?? "").trim()).filter(Boolean)
+    const garble = (min: number, max: number, set: string) => {
+        let s = ""
+        const len = min + Math.floor(rnd() * (max - min + 1))
+        for (let i = 0; i < len; i++) s += set[Math.floor(rnd() * set.length)]
+        return s
+    }
+    const font = (px: number) => `400 ${px.toFixed(1)}px ${family}`
+    const runs: Run[][] = []
+    for (let r = 0; r < ATLAS_ROWS; r++) {
+        const top = r * R
+        const rowRuns: Run[] = []
+        // Row character: some rows are mostly dense code, some mostly words.
+        const mood = rnd()
+        const sparse = 0.7 + rnd() * 0.9
+        const x0 = rnd() * R
+        let x = x0
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, top, W, R)
+        ctx.clip()
+        const paint = (text: string, px: number, bx: number, by: number, sx = 1, sy = 1, alpha = 1) => {
+            ctx.globalAlpha = alpha
+            ctx.font = font(px)
+            const tw = ctx.measureText(text).width * sx
+            // A run that would wrap round onto the start of the row is never drawn: it would
+            // land on top of the row's first words. (-1 tells the caller the row is full.)
+            if (bx + tw > W + x0 - R * 0.3) {
+                ctx.globalAlpha = 1
+                return -1
+            }
+            for (const ox of [0, -W]) {
+                if (ox && bx + tw < W) continue
+                if (sx === 1 && sy === 1) ctx.fillText(text, bx + ox, by)
+                else {
+                    ctx.save()
+                    ctx.translate(bx + ox, by)
+                    ctx.scale(sx, sy)
+                    ctx.fillText(text, 0, 0)
+                    ctx.restore()
+                }
+            }
+            ctx.globalAlpha = 1
+            return tw
+        }
+        // A row is a chain of colour segments, as syntax highlighting is: a bright stretch of
+        // words in one colour, then a dim stretch of code in one colour. That is what lets the
+        // far streaks and near bokeh read as single saturated colours rather than a grey mix.
+        let done = false
+        for (let guard = 0; guard < 120 && !done; guard++) {
+            const wordSeg = rnd() < wordShare * (1.3 - mood)
+            const cls = pickClass(rnd(), wordSeg ? WORD_WEIGHTS : CODE_WEIGHTS)
+            const count = wordSeg ? 1 + Math.floor(rnd() * 3) : 1 + Math.floor(rnd() * 4)
+            for (let i = 0; i < count; i++) {
+                let w = 0
+                let lum = 1
+                // Code segments mix three kinds of run; the odd one keeps a neighbouring colour.
+                let rc = cls
+                if (wordSeg) {
+                    const px = R * (0.74 + rnd() * 0.08)
+                    const text = list.length && rnd() < 0.85 ? list[Math.floor(rnd() * list.length)] : garble(4, 9, GLYPHS)
+                    w = paint(text, px, x, top + R * 0.74)
+                    lum = 0.88 + rnd() * 0.12
+                } else {
+                    if (rnd() < 0.2) rc = cls === 0 ? 1 : cls === 1 ? 0 : cls
+                    const k = rnd()
+                    if (k < 0.45 * (0.6 + mood)) {
+                        // A long run of small code on one line. Nothing is stacked or piled up:
+                        // depth comes from lines standing on walls behind, not from crowding.
+                        const px = R * (0.44 + rnd() * 0.08)
+                        w = paint(garble(8, 20, GLYPHS + "0123456789"), px, x, top + R * 0.72)
+                        lum = 0.55 + rnd() * 0.2
+                    } else if (k < 0.75) {
+                        const px = R * (0.52 + rnd() * 0.14)
+                        const n = 1 + Math.floor(rnd() * 3)
+                        const parts: string[] = []
+                        for (let j = 0; j < n; j++) parts.push(garble(3, 8, GLYPHS))
+                        w = paint(parts.join(" "), px, x, top + R * 0.72)
+                        lum = 0.6 + rnd() * 0.25
+                    } else {
+                        // Tall, squeezed glyphs: the still's barcode-like strokes.
+                        const px = R * (0.4 + rnd() * 0.08)
+                        w = paint(garble(6, 16, BAR_GLYPHS), px, x, top + R * 0.8, 0.6, 1.55)
+                        lum = 0.55 + rnd() * 0.25
+                    }
+                }
+                if (w < 0) {
+                    done = true
+                    break
+                }
+                // Words burn hot; code is dim light that the blur all but swallows.
+                rowRuns.push({ x0: x, x1: x + w, cls: rc, lum, heat: wordSeg ? 0.85 + rnd() * 0.15 : 0.04 + rnd() * 0.1 })
+                x += w + R * (wordSeg ? 0.28 + rnd() * 0.4 : 0.2 + rnd() * 0.6)
+                if (x > W + x0 - R * 0.35) {
+                    done = true
+                    break
+                }
+            }
+            // Between segments: a short gap, or now and then a long dark stretch.
+            x += R * (rnd() < 0.16 ? 2.5 + rnd() * 4 : (0.5 + rnd() * 1.5) * sparse)
+            if (x > W + x0 - R * 0.35) done = true
+        }
+        ctx.restore()
+        runs.push(rowRuns)
+    }
+    const img = ctx.getImageData(0, 0, c.width, c.height).data
+    const cov = new Uint8Array(c.width * c.height)
+    for (let i = 0, j = 0; i < cov.length; i++, j += 4) cov[i] = img[j]
+    // Streak atlas: each texel the mean of 8 along the row.
+    const sw = W / STREAK_K
+    const covS = new Uint8Array(sw * c.height)
+    for (let y = 0; y < c.height; y++) {
+        const row = y * W
+        for (let x = 0; x < sw; x++) {
+            let sum = 0
+            for (let k = 0, o = row + x * STREAK_K; k < STREAK_K; k++) sum += cov[o + k]
+            covS[y * sw + x] = Math.round(sum / STREAK_K)
+        }
+    }
+    // Free the 2D canvas's backing store now; the bytes are all that is kept.
+    c.width = 1
+    c.height = 1
+    return { cov, covS, runs }
+}
+
+/** Colour strip: per cell, the colour of the run over it (gaps take the nearest run) and its heat. */
+function buildStrip(runs: Run[][], rowTx: number, palette: number[][]): Uint8Array {
+    const W = ATLAS_U * rowTx
+    const cells = W / CELL_TX
+    const out = new Uint8Array(cells * ATLAS_ROWS * 4)
+    const owner = new Int32Array(cells)
+    for (let r = 0; r < ATLAS_ROWS; r++) {
+        owner.fill(-1)
+        const rr = runs[r] ?? []
+        rr.forEach((run, i) => {
+            const a = Math.floor(run.x0 / CELL_TX)
+            const b = Math.ceil(run.x1 / CELL_TX)
+            for (let c = a; c < b; c++) owner[((c % cells) + cells) % cells] = i
+        })
+        // Gaps take the nearest run on either side, so a glow never shows black between words.
+        const fill = new Int32Array(cells).fill(-1)
+        const dist = new Int32Array(cells).fill(1 << 30)
+        for (let pass = 0; pass < 2; pass++) {
+            let last = -1
+            let lastAt = 0
+            for (let k = 0; k < cells * 2; k++) {
+                const c = pass === 0 ? k % cells : (cells * 2 - 1 - k) % cells
+                if (owner[c] >= 0) {
+                    last = owner[c]
+                    lastAt = k
+                }
+                if (last >= 0 && k - lastAt < dist[c]) {
+                    dist[c] = k - lastAt
+                    fill[c] = last
+                }
+            }
+        }
+        for (let c = 0; c < cells; c++) {
+            const o = (r * cells + c) * 4
+            const run = fill[c] >= 0 ? rr[fill[c]] : null
+            const p = run ? palette[run.cls] ?? palette[0] : palette[0]
+            const l = run ? run.lum : 0
+            out[o] = Math.round(p[0] * l * 255)
+            out[o + 1] = Math.round(p[1] * l * 255)
+            out[o + 2] = Math.round(p[2] * l * 255)
+            out[o + 3] = Math.round((run ? run.heat : 0) * 255)
+        }
+    }
+    return out
+}
+
+/** Shared across instances: one load of the face for the page. */
+let fontPromise: Promise<boolean> | null = null
+function loadFont(): Promise<boolean> {
+    if (fontPromise) return fontPromise
+    fontPromise = new Promise<boolean>((resolve) => {
+        if (typeof document === "undefined" || !document.fonts) return resolve(false)
+        const spec = `400 64px "${FONT_FAMILY}"`
+        // fonts.check() answers true for a family with no @font-face at all, so look for the face itself.
+        let has = false
+        document.fonts.forEach((f) => {
+            if (f.family.replace(/["']/g, "") === FONT_FAMILY && f.status === "loaded") has = true
+        })
+        if (has) return resolve(true)
+        const go = () => document.fonts.load(spec).then((l) => resolve(l.length > 0), () => resolve(false))
+        if (!document.getElementById("syntax-squall-font")) {
+            const link = document.createElement("link")
+            link.id = "syntax-squall-font"
+            link.rel = "stylesheet"
+            link.href = FONT_HREF
+            // Load the face only once its @font-face rule exists; loading first resolves empty.
+            link.onload = go
+            link.onerror = () => resolve(false)
+            document.head.appendChild(link)
+        } else go()
+    })
+    return fontPromise
+}
+
+function num(v: unknown, d: number): number {
+    return typeof v === "number" && Number.isFinite(v) ? v : d
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+    return Math.max(lo, Math.min(hi, v))
+}
+
+/** A 32-bit integer hash of three ints, as a share in [0, 1). */
+function hash3(a: number, b: number, c: number): number {
+    let h = Math.imul(a | 0, 0x8da6b343) ^ Math.imul(b | 0, 0xd8163841) ^ Math.imul(c | 0, 0xcb1ab31f)
+    h ^= h >>> 16
+    h = Math.imul(h, 0x7feb352d)
+    h ^= h >>> 15
+    h = Math.imul(h, 0x846ca68b)
+    h ^= h >>> 16
+    return (h >>> 0) / 4294967296
+}
+
+/** Surge strength: Advanced, or the old top-level row if an instance still carries it. */
+function surgeOf(p: Props): number {
+    return clamp(num(p.advanced?.surge, num(p.surge, ADVANCED_DEFAULTS.surge)), 0, 10)
+}
+
+/** Median of the first n values, sorted in a reused scratch array (no allocation). */
+function median(src: Float64Array, n: number, scratch: Float64Array): number {
+    for (let i = 0; i < n; i++) {
+        const v = src[i]
+        let j = i - 1
+        while (j >= 0 && scratch[j] > v) {
+            scratch[j + 1] = scratch[j]
+            j--
+        }
+        scratch[j + 1] = v
+    }
+    return scratch[n >> 1]
+}
+
+/**
+ * @framerSupportedLayoutWidth any
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 800
+ */
+function __OriginkitBase_SyntaxSquall(props: Props) {
+    props = withMovedControls(props)
+    // Read live from propsRef; destructured here so their defaults sit in the signature.
+    const {
+        words = ["meanings","setups","aniings","yomea","aauldaup","leannieebcess","catalogue","eccanings","meaninggs","setup"],
+        background = DEFAULTS.background,
+        scale = DEFAULTS.scale,
+        focus = DEFAULTS.focus,
+        blur = DEFAULTS.blur,
+        glow = DEFAULTS.glow,
+        zoom = DEFAULTS.zoom,
+        hover = DEFAULTS.hover,
+        lines = DEFAULTS.lines,
+        speed = DEFAULTS.speed,
+        style,
+    } = props
+    void [words, scale, lines, focus, blur, glow, zoom, hover, speed]
+    // Merged once per render, so the loop never allocates.
+    const merged = useRef({ adv: ADVANCED_DEFAULTS, place: DEFAULT_PLACEMENT })
+    merged.current = {
+        adv: { ...ADVANCED_DEFAULTS, ...(props.advanced ?? {}) },
+        place: { ...DEFAULT_PLACEMENT, ...(props.placement ?? {}) },
+    }
+    const rootRef = useRef<HTMLDivElement>(null)
+    const canvasRef = useRef<HTMLCanvasElement>(null)
+    const propsRef = useRef(props)
+    propsRef.current = props
+    const wakeRef = useRef<(() => void) | null>(null)
+
+    useEffect(() => {
+        const root = rootRef.current
+        const canvas = canvasRef.current
+        if (!root || !canvas) return
+        const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        const motionK = reduced ? 0.25 : 1
+
+        // Frame and buffer.
+        let W = 0
+        let H = 0
+        let shown = 1
+        let level = 0
+        let dirty = true
+        let rate = 0
+        let clock = 0
+        // Frame → world map, mirrored from the shader for the pointer.
+        let mCx = 0
+        let mCy = 0
+        let mSpx = 1
+        let mAc = 1
+        let mAs = 0
+        let mTc = 1
+        let mTs = 0
+        // Row geometry, mirrored for finding the line under the pointer.
+        let mSr = 1
+        let mRowH = 1
+        let mSpace = 1
+        // Wall geometry from props: focus at rest, vanishing point at rest, Hover strength.
+        let focusBase = 0
+        let vpX = 1.15
+        let vpYBase = 0.1
+        let hoverK = 1
+        let follow = 1
+        let vpFollow = 0.08
+
+        // Pointer, as a 0..1 share of the frame (v runs down), and its world position.
+        let cx = 0
+        let cy = 0
+        let moved = false
+        let scrolled = false
+        let inside = false
+        let held = false
+        let tu = 0.5
+        let tv = 0.5
+        let hov = 0
+        let pwx = 0
+        let pwy = 0
+        // Focus line and vanishing point height, on springs.
+        let fX = 0
+        let fV = 0
+        let vY = 0.1
+        let vV = 0
+        let surgeAmt = 0
+        // Parallax of the walls behind (world units at infinite depth), on a spring.
+        let parX = 0
+        let parY = 0
+        let parVX = 0
+        let parVY = 0
+        let parAmt = 0.08
+        let layersOn = 2
+        let springsReady = false
+
+        // Per-row scroll offsets (row units, wrapped by the atlas length) and atlas rows.
+        const rowSpeed = new Float64Array(ROW_TABLE)
+        const rowShift = new Float64Array(ROW_TABLE)
+        const rowLayer = new Float32Array(ROW_TABLE)
+        // Two random picks per line: whether it stands on the front wall (against the Lines
+        // control's share), and whether a wall behind keeps it.
+        const rowPickA = new Float32Array(ROW_TABLE)
+        const rowPickB = new Float32Array(ROW_TABLE)
+        let frontShare = 0.81
+        const rowBuf = new Float32Array(ROW_TABLE * 8)
+        // Typing: which rows retype (a share compared against Typing Rows), and their rhythm.
+        const rowTypeH = new Float64Array(ROW_TABLE)
+        const rowPeriod = new Float64Array(ROW_TABLE)
+        const rowPhase = new Float64Array(ROW_TABLE)
+        let typingShare = 0
+        let tableSeed = 0
+        let spreadKey = NaN
+        // Reading pause per row (0..1, eased): the line under the pointer slows to be read.
+        const rowHold = new Float64Array(ROW_TABLE)
+        let holding = false
+        // Decode run on the line under the pointer: its row, first cell, and seconds since it began.
+        let decRow = -1
+        let decCell = 0
+        let decT = 0
+
+
+        // Pacing and quality.
+        const gaps = new Float64Array(15)
+        const draws = new Float64Array(9)
+        const costs = new Float64Array(9)
+        const scratch = new Float64Array(15)
+        let gapN = 0
+        let drawN = 0
+        let costN = 0
+        let period = 1000 / 60
+        let basePeriod = 1000
+        let tick = 0
+        let lastTick = -1
+        let lastDraw = -1
+        let drawn = 0
+        let slowSince = -1
+        let fastSince = -1
+        let lastRaise = -1e9
+        let bannedUntil = 0
+        let running = false
+        let visible = true
+        let raf = 0
+
+        // Atlas: drawn on the CPU once per words/seed/share/face, kept for a context restore.
+        let fontReady = false
+        let atlas: Atlas | null = null
+        let atlasKey = ""
+        let atlasTimer = 0
+        let atlasAt = 0
+        let disposed = false
+
+        let G: GLState | null = null
+        const init = () => {
+            const gl = canvas.getContext("webgl2", {
+                alpha: false,
+                antialias: false,
+                depth: false,
+                stencil: false,
+                powerPreference: "low-power",
+                preserveDrawingBuffer: false,
+            })
+            G = gl && !gl.isContextLost() ? buildGL(gl) : null
+            showCanvas()
+            dirty = true
+        }
+        // Until the wall's type is drawn (or without WebGL) the root's Background shows instead.
+        const showCanvas = () => {
+            canvas.style.visibility = G && G.covKey ? "visible" : "hidden"
+        }
+
+        const sizeCanvas = () => {
+            if (!G || W <= 0 || H <= 0) return
+            // Never fewer buffer pixels than the layout box, even when shown shrunk.
+            const dpr = Math.min(MAX_DPR, (window.devicePixelRatio || 1) * clamp(shown, 1, 2))
+            let k = dpr * LADDER[level]
+            const px = W * H * k * k
+            if (px > MAX_PIXELS) k *= Math.sqrt(MAX_PIXELS / px)
+            k = Math.max(1, k)
+            const bw = Math.max(1, Math.round(W * k))
+            const bh = Math.max(1, Math.round(H * k))
+            if (canvas.width !== bw || canvas.height !== bh) {
+                canvas.width = bw
+                canvas.height = bh
+            }
+            sizeHalf(G, bw, bh)
+            dirty = true
+            // Setting the size wiped the buffer: redraw now, not on the next paced tick.
+            if (running) {
+                applyProps(G)
+                dirty = false
+                draw(G)
+            }
+        }
+
+        const atlasInputs = () => {
+            const p = propsRef.current
+            const { adv } = merged.current
+            const list = Array.isArray(p.words) ? p.words.map((w) => String(w ?? "")) : DEFAULTS.words
+            const seed = Math.round(clamp(num(adv.seed, ADVANCED_DEFAULTS.seed), 0, 999))
+            const share = clamp(num(adv.wordShare, ADVANCED_DEFAULTS.wordShare), 0, 100) / 100
+            return { list, seed, share }
+        }
+
+        /** Redraws the glyph atlas when its inputs changed; quick changes (typing) are coalesced. */
+        const ensureAtlas = (g: GLState) => {
+            if (!fontReady) return
+            const { list, seed, share } = atlasInputs()
+            const key = [g.rowTx, seed, share, list.join("\u0001")].join("|")
+            if (key === atlasKey && atlas) {
+                if (g.covKey !== key) uploadAtlas(g, key)
+                return
+            }
+            const now = performance.now()
+            const wait = atlas ? 120 - (now - atlasAt) : 0
+            if (wait > 0) {
+                if (!atlasTimer) atlasTimer = window.setTimeout(() => {
+                    atlasTimer = 0
+                    if (!disposed) wake()
+                }, wait)
+                return
+            }
+            const a = drawAtlas(g.rowTx, list, seed, share, FONT_STACK)
+            atlasAt = performance.now()
+            if (!a) return
+            atlas = a
+            atlasKey = key
+            uploadAtlas(g, key)
+        }
+
+        const uploadAtlas = (g: GLState, key: string) => {
+            if (!atlas) return
+            const gl = g.gl
+            const R = g.rowTx
+            if (!g.cov) g.cov = gl.createTexture()
+            gl.activeTexture(gl.TEXTURE0)
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, g.cov)
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+            gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, ATLAS_U * R, R, ATLAS_ROWS, 0, gl.RED, gl.UNSIGNED_BYTE, atlas.cov)
+            gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            if (!g.covS) g.covS = gl.createTexture()
+            gl.activeTexture(gl.TEXTURE4)
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, g.covS)
+            gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, (ATLAS_U * R) / STREAK_K, R, ATLAS_ROWS, 0, gl.RED, gl.UNSIGNED_BYTE, atlas.covS)
+            gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            gl.activeTexture(gl.TEXTURE0)
+            const ext = gl.getExtension("EXT_texture_filter_anisotropic")
+            if (ext) {
+                const maxA = Number(gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) || 1
+                gl.texParameterf(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA))
+            }
+            g.covKey = key
+            g.stripKey = ""
+            showCanvas()
+        }
+
+        /** Colour strip: rebuilt on a colour change (a few KB), so colour drags stay live. */
+        const ensureStrip = (g: GLState) => {
+            if (!atlas) return
+            const t = textColorsOf(propsRef.current)
+            const cols = [t.plainCode, t.variables, t.comments, t.keywords, t.strings, t.functions, t.numbers, t.constants]
+            const key = g.covKey + "|" + cols.join(",")
+            if (key === g.stripKey) return
+            const palette = cols.map((c) => {
+                const v = parseColor(typeof c === "string" ? c : undefined, [1, 1, 1, 1])
+                return [v[0], v[1], v[2]]
+            })
+            const data = buildStrip(atlas.runs, g.rowTx, palette)
+            const gl = g.gl
+            if (!g.strip) g.strip = gl.createTexture()
+            gl.activeTexture(gl.TEXTURE1)
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, g.strip)
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+            gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, (ATLAS_U * g.rowTx) / CELL_TX, 1, ATLAS_ROWS, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+            gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT)
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            g.stripKey = key
+        }
+
+        /** Row table: which atlas row each screen row shows (never the same as its neighbour) and its speed. */
+        const ensureTable = (g: GLState) => {
+            const { adv } = merged.current
+            const seed = Math.round(clamp(num(adv.seed, ADVANCED_DEFAULTS.seed), 0, 999))
+            const spread = clamp(num(adv.spread, ADVANCED_DEFAULTS.spread), 0, 50) / 100
+            const key = String(seed)
+            if (key !== g.tableKey) {
+                const rnd = rng(seed * 7 + 3)
+                for (let r = 0; r < ROW_TABLE; r++) {
+                    // No atlas row repeats within four lines, so a full frame never shows the
+                    // same line of code twice close together.
+                    let l = Math.floor(rnd() * ATLAS_ROWS)
+                    for (let tries = 0; tries < ATLAS_ROWS; tries++) {
+                        let clash = false
+                        for (let b = 1; b <= 4 && b <= r; b++) if (rowLayer[r - b] === l) clash = true
+                        if (!clash) break
+                        l = (l + 1) % ATLAS_ROWS
+                    }
+                    rowLayer[r] = l
+                    rowPickA[r] = rnd()
+                    rowPickB[r] = rnd()
+                    rowShift[r] = rnd() * ATLAS_U
+                    rowTypeH[r] = rnd()
+                    rowPeriod[r] = 5 + rnd() * 7
+                    rowPhase[r] = rnd()
+                }
+                // Hairlines: each stretch lit or dark, about half of them dark.
+                const hair = new Uint8Array(HAIR_SEGS * ATLAS_ROWS)
+                for (let i = 0; i < hair.length; i++) hair[i] = rnd() < 0.45 ? 0 : Math.round((0.3 + rnd() * 0.7) * 255)
+                const gl = g.gl
+                gl.activeTexture(gl.TEXTURE5)
+                gl.bindTexture(gl.TEXTURE_2D, g.hair)
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, HAIR_SEGS, ATLAS_ROWS, 0, gl.RED, gl.UNSIGNED_BYTE, hair)
+                tableSeed = seed
+                g.tableKey = key
+                spreadKey = NaN
+            }
+            if (spread !== spreadKey) {
+                const rnd = rng(seed * 13 + 11)
+                for (let r = 0; r < ROW_TABLE; r++) rowSpeed[r] = 1 + spread * (rnd() * 2 - 1)
+                spreadKey = spread
+            }
+        }
+
+        const uploadRows = (g: GLState) => {
+            for (let r = 0; r < ROW_TABLE; r++) {
+                const o = r * 8
+                rowBuf[o] = rowShift[r]
+                rowBuf[o + 1] = rowLayer[r]
+                // With Depth 0 every line is on the one wall.
+                rowBuf[o + 2] = layersOn > 0 && rowPickA[r] >= frontShare ? 1 : 0
+                rowBuf[o + 3] = rowPickB[r]
+                // This row's current typing run: a new one every period, at a random cell.
+                let c0 = -1
+                let len = 0
+                let e = 0
+                if (rowTypeH[r] < typingShare) {
+                    const period = rowPeriod[r]
+                    const tt = clock + rowPhase[r] * period
+                    const ev = Math.floor(tt / period)
+                    e = tt - ev * period
+                    c0 = Math.floor(hash3(r, ev, tableSeed) * 96)
+                    len = 6 + Math.floor(hash3(r + 977, ev, tableSeed) * 12)
+                }
+                // The line under the pointer decodes instead, from just left of the pointer.
+                if (r === decRow) {
+                    c0 = decCell
+                    len = DECODE_LEN
+                    e = decT
+                }
+                rowBuf[o + 4] = c0
+                rowBuf[o + 5] = len
+                rowBuf[o + 6] = e
+            }
+            const gl = g.gl
+            gl.activeTexture(gl.TEXTURE2)
+            gl.bindTexture(gl.TEXTURE_2D, g.rows)
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW_TABLE * 2, 1, gl.RGBA, gl.FLOAT, rowBuf)
+        }
+
+        /** Frame buffer px (GL y up) → world (y up), the shader's worldOf in JS. */
+        const worldAt = (fx: number, fy: number) => {
+            const px = fx - mCx
+            const py = mCy - fy
+            const D = 2.2 * mSpx
+            const den = Math.max(D * mTc + py * mTs, 1e-3 * D)
+            const v = (py * D) / den
+            const u = (px * (D - v * mTs)) / D
+            pwx = (u * mAc + v * mAs) / mSpx
+            pwy = -(-u * mAs + v * mAc) / mSpx
+        }
+
+        /** Props → uniforms. Runs on a prop change or resize, never per frame. */
+        const applyProps = (g: GLState) => {
+            const p = propsRef.current
+            const { adv, place } = merged.current
+            const gl = g.gl
+            // Both passes read the same props.
+            const each = (fn: (u: Pass["u"]) => void) => {
+                for (const P of [g.blur, g.back, g.main]) {
+                    gl.useProgram(P.prog)
+                    fn(P.u)
+                }
+            }
+            const f = (n: UniformName, v: number) => each((u) => gl.uniform1f(u[n], v))
+            const c3 = (n: UniformName, v: unknown, d: string) => {
+                const c = parseColor(typeof v === "string" ? v : d, [0, 0, 0, 1])
+                each((u) => gl.uniform3f(u[n], c[0], c[1], c[2]))
+            }
+            ensureAtlas(g)
+            ensureStrip(g)
+            ensureTable(g)
+            gl.activeTexture(gl.TEXTURE0)
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, g.cov)
+            gl.activeTexture(gl.TEXTURE1)
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, g.strip)
+            gl.activeTexture(gl.TEXTURE2)
+            gl.bindTexture(gl.TEXTURE_2D, g.rows)
+            gl.activeTexture(gl.TEXTURE4)
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, g.covS)
+            gl.activeTexture(gl.TEXTURE5)
+            gl.bindTexture(gl.TEXTURE_2D, g.hair)
+
+            rate = (clamp(num(p.speed, DEFAULTS.speed), 0, 100) / 50) * motionK
+            const bw = canvas.width
+            const bh = canvas.height
+            each((u) => {
+                gl.uniform2f(u.uRes, bw, bh)
+                gl.uniform2f(u.uHalfUv, 0.5 / Math.max(1, g.halfW), 0.5 / Math.max(1, g.halfH))
+                gl.uniform2f(u.uBackUv, 0.25 / Math.max(1, g.backW), 0.25 / Math.max(1, g.backH))
+            })
+            c3("uBg", p.background, DEFAULTS.background)
+
+            // Contain: S follows the width once the frame is narrower than 1200×800. The
+            // composition keeps its right edge on the frame's, so extra width and lower
+            // Scale open more of the near wall rather than the vanishing line.
+            const S = Math.min(bh, bw / REF_ASPECT)
+            const z = clamp(num(p.zoom, DEFAULTS.zoom), 30, 100) / 100
+            mSpx = S * z
+            f("uSpx", mSpx)
+            const ox = (clamp(num(place.x, 0), -50, 50) / 100) * bw
+            const oy = (clamp(num(place.y, 0), -50, 50) / 100) * bh
+            // GL y runs up; Y Offset positive moves the wall down.
+            mCx = bw - REF_HALF_W * mSpx + ox
+            mCy = bh / 2 - oy
+            each((u) => gl.uniform2f(u.uCenter, mCx, mCy))
+            const a = (clamp(num(place.angle, 0), -180, 180) * Math.PI) / 180
+            const t = (clamp(num(place.tilt, 0), -60, 60) * Math.PI) / 180
+            mAc = Math.cos(a)
+            mAs = Math.sin(a)
+            mTc = Math.cos(t)
+            mTs = Math.sin(t)
+            each((u) => gl.uniform4f(u.uPlace, mAc, mAs, mTc, mTs))
+            const pxCss = W > 0 ? bw / W : 1
+            f("uPxCss", pxCss)
+            f("uGrainPx", Math.max(1, Math.round(pxCss)))
+
+            // Wall: vanishing point past the composition's right edge, glyphs 0.56× wide at the
+            // still's focus column, rows `Row Height` apart there (in reference-frame px).
+            vpX = REF_HALF_W + clamp(num(adv.vanishOut, ADVANCED_DEFAULTS.vanishOut), 5, 400) / 100
+            vpYBase = clamp(num(adv.vanishY, ADVANCED_DEFAULTS.vanishY), -50, 50) / 100
+            const sRef = vpX - X_REF
+            const sr = sRef / GLYPH_SQUEEZE
+            const pitch = (clamp(num(adv.rowSize, ADVANCED_DEFAULTS.rowSize), 4, 200) / 800) * (clamp(num(p.scale, DEFAULTS.scale), 10, 300) / 100)
+            mSr = sr
+            mRowH = (pitch * sr) / sRef
+            f("uSr", sr)
+            f("uRowH", mRowH)
+            f("uRowTx", g.rowTx)
+            f("uLensR", clamp(num(adv.lens, ADVANCED_DEFAULTS.lens), 0, 60) / 100)
+            f("uMag", clamp(num(adv.magnify, ADVANCED_DEFAULTS.magnify), 0, 45) / 100)
+            focusBase = (clamp(num(p.focus, DEFAULTS.focus), 0, 100) / 100 - 0.5) * 2 * REF_HALF_W
+            const blurK = clamp(num(p.blur, DEFAULTS.blur), 0, 100) / 60
+            f("uBand", clamp(num(adv.band, ADVANCED_DEFAULTS.band), 0, 200) / 100)
+            f("uNearK", (blurK * clamp(num(adv.nearBlur, ADVANCED_DEFAULTS.nearBlur), 0, 300)) / 1000)
+            f("uFarK", (blurK * clamp(num(adv.farBlur, ADVANCED_DEFAULTS.farBlur), 0, 300)) / 1000)
+            f("uStreak", (blurK * clamp(num(adv.streak, ADVANCED_DEFAULTS.streak), 0, 500)) / 1000)
+            f("uNearGain", clamp(num(adv.nearGain, ADVANCED_DEFAULTS.nearGain), 0, 500) / 100)
+            f("uFarGain", clamp(num(adv.farGain, ADVANCED_DEFAULTS.farGain), 0, 800) / 100)
+            f("uGlow", (clamp(num(p.glow, DEFAULTS.glow), 0, 100) / 50) * 0.45)
+            f("uGlowSpread", clamp(num(adv.glowSpread, ADVANCED_DEFAULTS.glowSpread), 0, 6))
+            f("uBright", clamp(num(adv.brightness, ADVANCED_DEFAULTS.brightness), 0, 300) / 100)
+            typingShare = clamp(num(adv.typing, ADVANCED_DEFAULTS.typing), 0, 100) / 100
+            f("uTypeS", clamp(num(adv.typeMs, ADVANCED_DEFAULTS.typeMs), 1, 500) / 1000)
+            f("uFlashS", clamp(num(adv.flashMs, ADVANCED_DEFAULTS.flashMs), 1, 2000) / 1000)
+            f("uFlashGain", clamp(num(adv.flashGain, ADVANCED_DEFAULTS.flashGain), 100, 400) / 100)
+            f("uLine", clamp(num(adv.lineAlpha, ADVANCED_DEFAULTS.lineAlpha), 0, 100) / 100)
+            c3("uLineC", textColorsOf(p).comments, TEXT_COLORS_DEFAULTS.comments)
+            f("uGrain", clamp(num(adv.grain, ADVANCED_DEFAULTS.grain), 0, 100) / 100)
+            f("uVignette", clamp(num(adv.vignette, ADVANCED_DEFAULTS.vignette), 0, 100) / 100)
+            // The top-level Hover row, as the builder moved it out of Advanced.
+            hoverK = clamp(num(adv.hover, DEFAULTS.hover), 0, 100) / 50
+            follow = clamp((clamp(num(adv.focusShift, ADVANCED_DEFAULTS.focusShift), 0, 50) / 50) * hoverK, 0, 1)
+            vpFollow = (clamp(num(adv.vanishShift, ADVANCED_DEFAULTS.vanishShift), 0, 50) / 100) * hoverK
+            // Depth: two walls behind the front one, k times as far; 0 leaves the single wall.
+            const depth = clamp(num(p.depth, DEFAULTS.depth), 0, 10)
+            layersOn = depth > 0 ? 2 : 0
+            each((u) => {
+                gl.uniform1f(u.uLayers, layersOn)
+                gl.uniform2f(u.uLayerK, 1 + 0.12 * depth, 1 + 0.3 * depth)
+            })
+            const fade = clamp(num(adv.layerFade, ADVANCED_DEFAULTS.layerFade), 0, 100) / 100
+            each((u) => gl.uniform2f(u.uLayerDim, 1 - 0.55 * fade, 1 - fade))
+            f("uLayerSoft", clamp(num(adv.layerBlur, ADVANCED_DEFAULTS.layerBlur), 0, 60) / 1000)
+            // Lines: closer spacing, more of them on the front wall, fuller walls behind. All
+            // uniforms and the row table, so dragging it never redraws the type.
+            const dens = clamp(num(p.lines, DEFAULTS.lines), 0, 10) / 10
+            mSpace = LINES_SPACE_MAX - (LINES_SPACE_MAX - LINES_SPACE_MIN) * dens
+            f("uSpace", mSpace)
+            frontShare = 0.6 + 0.3 * dens
+            f("uBackShare", 0.25 + 0.55 * dens)
+            parAmt = (clamp(num(adv.parallax, ADVANCED_DEFAULTS.parallax), 0, 30) / 100) * motionK
+            if (!springsReady) {
+                fX = focusBase
+                vY = vpYBase
+                springsReady = true
+            }
+        }
+
+        const draw = (g: GLState) => {
+            const gl = g.gl
+            const ext = g.timer
+            if (!g.covKey || !g.strip) return
+            if (ext) {
+                // Collect finished GPU timings (a few frames late, never stalling).
+                while (g.pending.length) {
+                    const q = g.pending[0]
+                    if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break
+                    const okT = !gl.getParameter(ext.GPU_DISJOINT_EXT)
+                    const ns = gl.getQueryParameter(q, gl.QUERY_RESULT) as number
+                    gl.deleteQuery(q)
+                    g.pending.shift()
+                    if (okT) costs[costN++ % costs.length] = ns / 1e6
+                }
+            }
+            let q: WebGLQuery | null = null
+            if (ext && g.pending.length < 4) {
+                q = gl.createQuery()
+                if (q) gl.beginQuery(ext.TIME_ELAPSED_EXT, q)
+            }
+            uploadRows(g)
+            const hv = hov * hoverK
+            const sg = surgeAmt * (surgeOf(propsRef.current) / 5)
+            // Per-frame uniforms, uploaded to a pass only when they changed.
+            const frameUniforms = (P: Pass) => {
+                const u = P.u
+                const l = P.last
+                if (clock !== l[0]) gl.uniform1f(u.uTime, (l[0] = clock))
+                if (pwx !== l[1] || pwy !== l[2]) gl.uniform2f(u.uMouse, (l[1] = pwx), (l[2] = pwy))
+                if (hv !== l[3]) gl.uniform1f(u.uHover, (l[3] = hv))
+                if (fX !== l[4]) gl.uniform1f(u.uFocusX, (l[4] = fX))
+                if (vpX !== l[5] || vY !== l[6]) gl.uniform2f(u.uVp, (l[5] = vpX), (l[6] = vY))
+                if (sg !== l[7]) gl.uniform1f(u.uSurge, (l[7] = sg))
+                if (parX !== l[8] || parY !== l[9]) gl.uniform2f(u.uPar, (l[8] = parX), (l[9] = parY))
+            }
+            // The blurred wall at half resolution, then the full-res wall that upsamples it.
+            gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbo)
+            gl.viewport(0, 0, g.halfW, g.halfH)
+            gl.useProgram(g.blur.prog)
+            frameUniforms(g.blur)
+            gl.drawArrays(gl.TRIANGLES, 0, 3)
+            if (layersOn > 0) {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, g.fboB)
+                gl.viewport(0, 0, g.backW, g.backH)
+                gl.useProgram(g.back.prog)
+                frameUniforms(g.back)
+                gl.drawArrays(gl.TRIANGLES, 0, 3)
+            }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.viewport(0, 0, canvas.width, canvas.height)
+            gl.useProgram(g.main.prog)
+            frameUniforms(g.main)
+            gl.activeTexture(gl.TEXTURE3)
+            gl.bindTexture(gl.TEXTURE_2D, g.half)
+            gl.activeTexture(gl.TEXTURE6)
+            gl.bindTexture(gl.TEXTURE_2D, g.backTex)
+            gl.drawArrays(gl.TRIANGLES, 0, 3)
+            if (q && ext) {
+                gl.endQuery(ext.TIME_ELAPSED_EXT)
+                g.pending.push(q)
+            }
+            drawn++
+        }
+
+        /**
+         * Step resolution on measured GPU time, or without the timer on draws
+         * arriving late against the display's own period. Drops after 0.5 s
+         * slow, wins back after 2.5 s quick, and a level that had to be dropped
+         * again right after a raise stays down for 20 s (no ping-pong).
+         */
+        const adapt = (now: number, interval: number) => {
+            if (!G || drawn < 30) return
+            let slow = false
+            let fast = false
+            if (G.timer) {
+                if (costN < costs.length) return
+                const med = median(costs, costs.length, scratch)
+                slow = med > 0.85 * interval
+                fast = med < 0.4 * interval
+            } else {
+                if (drawN < draws.length) return
+                const N = Math.max(1, Math.floor(1000 / 60 / Math.max(basePeriod, 4) + 0.1))
+                const med = median(draws, draws.length, scratch)
+                slow = med > N * basePeriod * 1.4
+                fast = med < N * basePeriod * 1.1
+            }
+            if (slow) {
+                fastSince = -1
+                if (slowSince < 0) slowSince = now
+                if (now - slowSince > 500 && level < LADDER.length - 1) {
+                    if (now - lastRaise < 3000) bannedUntil = now + 20000
+                    level++
+                    slowSince = -1
+                    costN = 0
+                    drawN = 0
+                    sizeCanvas()
+                }
+            } else {
+                slowSince = -1
+                if (fast && level > 0 && now > bannedUntil) {
+                    if (fastSince < 0) fastSince = now
+                    if (now - fastSince > 2500) {
+                        level--
+                        lastRaise = now
+                        fastSince = -1
+                        costN = 0
+                        drawN = 0
+                        sizeCanvas()
+                    }
+                } else fastSince = -1
+            }
+        }
+
+        const frame = (now: number) => {
+            raf = 0
+            if (!running || !G) return
+            raf = requestAnimationFrame(frame)
+            if (lastTick >= 0) {
+                const gap = now - lastTick
+                if (gap > 0 && gap < 200) {
+                    gaps[gapN++ % gaps.length] = gap
+                    if (gapN >= gaps.length && gapN % 15 === 0) {
+                        period = median(gaps, gaps.length, scratch)
+                        basePeriod = Math.min(basePeriod, period)
+                    }
+                }
+            }
+            lastTick = now
+            tick++
+            // Pace by vsync count: every Nth tick for a steady ~60 fps at any
+            // refresh rate (90 Hz → every tick, 120/144/165 → every 2nd), so a
+            // fast screen neither speeds the wall up nor doubles GPU work.
+            const N = Math.max(1, Math.floor(1000 / 60 / Math.max(period, 4) + 0.1))
+
+            // Pointer: read the rect only when the pointer moved or the page scrolled.
+            if ((moved || scrolled) && inside) {
+                const r = root.getBoundingClientRect()
+                if (r.width > 0 && r.height > 0) {
+                    tu = (cx - r.left) / r.width
+                    tv = (cy - r.top) / r.height
+                    if (W > 0) shown = r.width / W
+                }
+            }
+            moved = false
+            scrolled = false
+            if (tick % N !== 0 && !dirty) return
+
+            const dt = lastDraw < 0 ? 0 : Math.min((now - lastDraw) / 1000, 0.05)
+            if (lastDraw >= 0) draws[drawN++ % draws.length] = now - lastDraw
+            lastDraw = now
+            if (dirty) {
+                applyProps(G)
+                dirty = false
+            }
+            const p = propsRef.current
+
+            // Pointer in world units, through the same map as the pixels.
+            worldAt(tu * canvas.width, (1 - tv) * canvas.height)
+            const hovTarget = inside ? 1 : 0
+            hov += (hovTarget - hov) * (1 - Math.exp(-dt * 6))
+            if (hov < 1e-3 && !inside) hov = 0
+
+            // Rack focus: the sharp band springs to the pointer while it is over the wall.
+            const fT = inside ? focusBase + (pwx - focusBase) * follow : focusBase
+            {
+                const d0 = fX - fT
+                const e = Math.exp(-FOCUS_W * dt)
+                const k = fV + FOCUS_W * d0
+                fX = fT + (d0 + k * dt) * e
+                fV = (fV - FOCUS_W * k * dt) * e
+                if (Math.abs(fX - fT) < 1e-5 && Math.abs(fV) < 1e-4) {
+                    fX = fT
+                    fV = 0
+                }
+            }
+            // The vanishing point drifts with the pointer's height (pointer up, horizon up).
+            const vT = vpYBase + (inside ? (0.5 - tv) * 2 * vpFollow : 0)
+            {
+                const d0 = vY - vT
+                const e = Math.exp(-VP_W * dt)
+                const k = vV + VP_W * d0
+                vY = vT + (d0 + k * dt) * e
+                vV = (vV - VP_W * k * dt) * e
+                if (Math.abs(vY - vT) < 1e-5 && Math.abs(vV) < 1e-4) {
+                    vY = vT
+                    vV = 0
+                }
+            }
+            // The walls behind slide against the front one: away from the pointer, as if leaning
+            // round the front wall to look past it, plus a slow sway on the clock so the depth
+            // shows with no pointer at all (it stops with Speed 0).
+            const pk = layersOn > 0 ? parAmt : 0
+            const pxT = (inside ? -pwx * hoverK * hov : 0) * pk + Math.sin(clock * 0.57) * PAR_IDLE * pk * 0.5
+            const pyT = (inside ? -pwy * hoverK * hov : 0) * pk + Math.sin(clock * 0.89 + 1.3) * PAR_IDLE * pk * 0.25
+            {
+                const e = Math.exp(-PAR_W * dt)
+                const dx = parX - pxT
+                const kx = parVX + PAR_W * dx
+                parX = pxT + (dx + kx * dt) * e
+                parVX = (parVX - PAR_W * kx * dt) * e
+                const dy = parY - pyT
+                const ky = parVY + PAR_W * dy
+                parY = pyT + (dy + ky * dt) * e
+                parVY = (parVY - PAR_W * ky * dt) * e
+                if (Math.abs(dx) < 1e-5 && Math.abs(dy) < 1e-5 && Math.abs(parVX) + Math.abs(parVY) < 1e-4) {
+                    parX = pxT
+                    parY = pyT
+                    parVX = parVY = 0
+                }
+            }
+            // Surge: rushes in while pressed, eases out after.
+            surgeAmt += ((held ? 1 : 0) - surgeAmt) * (1 - Math.exp(-dt / (held ? SURGE_IN : SURGE_OUT)))
+            if (!held && surgeAmt < 1e-3) surgeAmt = 0
+            const sg = surgeAmt * (surgeOf(p) / 5)
+
+            clock = (clock + dt * rate) % TIME_WRAP
+            // Each row scrolls toward the vanishing point at its own speed, integrated on the
+            // CPU in doubles and wrapped by the atlas length, so it never loses precision or jumps.
+            const { adv } = merged.current
+            const flow = dt * (clamp(num(adv.scroll, ADVANCED_DEFAULTS.scroll), 0, 1000) / 100) * (rate * (1 + SURGE_SPEED * sg) + SURGE_FLOOR * sg * motionK)
+            // Reading pause: the line under the pointer (the shader's lit line) eases almost to
+            // a stop so it can be read, its neighbours slow a little, and all ease back after.
+            let pIdx = -1
+            const mqx = pwx - vpX
+            if (inside && mqx < -1e-4) {
+                const mrow = Math.floor(((pwy - vY) * mSr) / (-mqx * mRowH) / mSpace)
+                pIdx = ((mrow % ROW_TABLE) + ROW_TABLE) % ROW_TABLE
+            }
+            const readK = hov * Math.min(hoverK, 1)
+            // Decode: find the cell under the pointer on its line (the shader's own wall
+            // coordinates), and start a retype there on a new line or every few seconds.
+            if (pIdx >= 0 && readK > 0.05) {
+                const uw = ((mSr * mSr) / mRowH) * (1 / -mqx - 1 / mSr)
+                const uc = (uw - rowShift[pIdx]) / ATLAS_U
+                const cell = Math.floor((uc - Math.floor(uc)) * 96)
+                if (pIdx !== decRow || decT > DECODE_EVERY) {
+                    decRow = pIdx
+                    decCell = (cell - DECODE_LEAD + 96) % 96
+                    decT = 0
+                } else decT += dt
+            } else decRow = -1
+            const holdEase = 1 - Math.exp(-dt * 8)
+            const pause = clamp(num(adv.hoverSlow, ADVANCED_DEFAULTS.hoverSlow), 0, 100) / 100
+            holding = false
+            for (let r = 0; r < ROW_TABLE; r++) {
+                let target = 0
+                if (pIdx >= 0) {
+                    const dr = Math.abs(((r - pIdx + 128 + ROW_TABLE * 4) % ROW_TABLE) - 128)
+                    target = dr === 0 ? readK : dr === 1 ? 0.35 * readK : 0
+                }
+                let h = rowHold[r] + (target - rowHold[r]) * holdEase
+                if (target === 0 && h < 1e-3) h = 0
+                rowHold[r] = h
+                if (h > 0) holding = true
+                if (flow !== 0) {
+                    let v = rowShift[r] + flow * rowSpeed[r] * (1 - pause * h)
+                    if (v >= ATLAS_U) v -= ATLAS_U * Math.floor(v / ATLAS_U)
+                    rowShift[r] = v
+                }
+            }
+
+            draw(G)
+            if (drawn % 60 === 0 && W > 0) {
+                const r = root.getBoundingClientRect()
+                const s = r.width / W
+                if (r.width > 0 && Math.abs(clamp(s, 1, 2) - clamp(shown, 1, 2)) > 0.05) {
+                    shown = s
+                    sizeCanvas()
+                }
+            }
+            adapt(now, N * period)
+
+            const settled =
+                Math.abs(hovTarget - hov) < 0.003 && fV === 0 && vV === 0 && fX === fT && vY === vT && surgeAmt === 0 && !held &&
+                parVX === 0 && parVY === 0 && !holding
+            if ((rate <= 0 || !G.covKey) && settled && !dirty && !atlasTimer) stop()
+        }
+
+        const start = () => {
+            if (running || !visible || document.hidden || !G) return
+            running = true
+            lastTick = -1
+            lastDraw = -1
+            raf = requestAnimationFrame(frame)
+        }
+        const stop = () => {
+            running = false
+            if (raf) cancelAnimationFrame(raf)
+            raf = 0
+        }
+        const wake = () => {
+            dirty = true
+            start()
+        }
+        wakeRef.current = wake
+
+        init()
+        loadFont().then(() => {
+            if (disposed) return
+            fontReady = true
+            wake()
+        })
+        // If the face is slow (or blocked), draw with the fallback stack after 2 s, then
+        // once more when it arrives.
+        const fontTimer = window.setTimeout(() => {
+            if (!fontReady) {
+                fontReady = true
+                wake()
+                loadFont().then((ok) => {
+                    if (ok && !disposed) {
+                        atlasKey = ""
+                        atlas = null
+                        wake()
+                    }
+                })
+            }
+        }, 2000)
+
+        const ro = new ResizeObserver((entries) => {
+            const cr = entries[entries.length - 1].contentRect
+            if (cr.width === W && cr.height === H) return
+            W = cr.width
+            H = cr.height
+            const r = root.getBoundingClientRect()
+            if (W > 0 && r.width > 0) shown = r.width / W
+            sizeCanvas()
+            start()
+        })
+        ro.observe(root)
+
+        const io =
+            typeof IntersectionObserver !== "undefined"
+                ? new IntersectionObserver((es) => {
+                      visible = es[es.length - 1].isIntersecting
+                      if (visible) start()
+                      else stop()
+                  })
+                : null
+        io?.observe(root)
+        const onVis = () => {
+            if (document.hidden) stop()
+            else start()
+        }
+        document.addEventListener("visibilitychange", onVis)
+
+        const onMove = (e: PointerEvent) => {
+            // Chrome re-sends moves at the same spot after layout; a resting cursor must not keep the loop awake.
+            if (inside && e.clientX === cx && e.clientY === cy) return
+            cx = e.clientX
+            cy = e.clientY
+            moved = true
+            inside = true
+            start()
+        }
+        const onDown = (e: PointerEvent) => {
+            onMove(e)
+            moved = true
+            held = true
+            // Keep the release even if the press drags off the frame.
+            try {
+                root.setPointerCapture(e.pointerId)
+            } catch {
+                // Capture is a nicety; without it pointerleave still ends the press.
+            }
+            start()
+        }
+        const onLeave = () => {
+            inside = false
+            held = false
+            start()
+        }
+        const onUp = (e: PointerEvent) => {
+            held = false
+            // On touch, lifting the finger ends the hover too.
+            if (e.pointerType !== "mouse") onLeave()
+            start()
+        }
+        const onScroll = () => {
+            scrolled = true
+        }
+        root.addEventListener("pointermove", onMove, { passive: true })
+        root.addEventListener("pointerdown", onDown, { passive: true })
+        root.addEventListener("pointerup", onUp)
+        root.addEventListener("pointerleave", onLeave)
+        root.addEventListener("pointercancel", onLeave)
+        window.addEventListener("scroll", onScroll, { passive: true, capture: true })
+
+        // Survive a lost GPU context: pause, then rebuild on restore (the atlas bytes are kept).
+        const onLost = (e: Event) => {
+            e.preventDefault()
+            stop()
+            G = null
+        }
+        const onRestored = () => {
+            init()
+            sizeCanvas()
+            start()
+        }
+        canvas.addEventListener("webglcontextlost", onLost)
+        canvas.addEventListener("webglcontextrestored", onRestored)
+
+        return () => {
+            disposed = true
+            stop()
+            wakeRef.current = null
+            window.clearTimeout(fontTimer)
+            if (atlasTimer) window.clearTimeout(atlasTimer)
+            ro.disconnect()
+            io?.disconnect()
+            document.removeEventListener("visibilitychange", onVis)
+            root.removeEventListener("pointermove", onMove)
+            root.removeEventListener("pointerdown", onDown)
+            root.removeEventListener("pointerup", onUp)
+            root.removeEventListener("pointerleave", onLeave)
+            root.removeEventListener("pointercancel", onLeave)
+            window.removeEventListener("scroll", onScroll, { capture: true })
+            canvas.removeEventListener("webglcontextlost", onLost)
+            canvas.removeEventListener("webglcontextrestored", onRestored)
+        }
+    }, [])
+
+    // A render carries new props: upload them on the next frame, waking the loop if it had settled.
+    useEffect(() => {
+        wakeRef.current?.()
+    })
+
+    return (
+        // No minWidth/minHeight (they cut the component off in a smaller frame): it
+        // fills its frame and keeps the 1200×800 shape when the height is open.
+        <div
+            ref={rootRef}
+            style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                aspectRatio: "1200 / 800",
+                overflow: "hidden",
+                touchAction: "pan-y",
+                userSelect: "none",
+                WebkitTapHighlightColor: "transparent",
+                background,
+                ...style,
+            }}
+        >
+            <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+        </div>
+    )
+}
+
+// Control order arranged in the builder.
+
+const __originkitPresetProps = {
+  "advanced": {
+    "band": 24,
+    "seed": 7,
+    "grain": 0,
+    "scroll": 313,
+    "spread": 21,
+    "streak": 100,
+    "typeMs": 30,
+    "typing": 30,
+    "farBlur": 12,
+    "farGain": 235,
+    "flashMs": 200,
+    "rowSize": 19,
+    "vanishY": 5,
+    "nearBlur": 45,
+    "nearGain": 100,
+    "redColor": "#FF2A3A",
+    "vignette": 15,
+    "blueColor": "#3A7BFF",
+    "flashGain": 140,
+    "lineAlpha": 8,
+    "vanishOut": 19,
+    "wordShare": 22,
+    "brightness": 100,
+    "focusShift": 15,
+    "glowSpread": 3,
+    "greenColor": "#3DEB5A",
+    "whiteColor": "#EEDDF5",
+    "orangeColor": "#FF8A2E",
+    "vanishShift": 8,
+    "yellowColor": "#E8DC48"
+  }
+};
+
+export default function SyntaxSquall(props: Record<string, unknown>) {
+  return <__OriginkitBase_SyntaxSquall {...(__originkitPresetProps as Record<string, unknown>)} {...props} />;
+}
