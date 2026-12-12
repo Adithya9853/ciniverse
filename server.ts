@@ -1027,6 +1027,18 @@ app.post('/api/ai/ending-echo', optionalAuth, async (req: AuthRequest, res: Resp
 // ==========================================
 // Server Startup + Vite / Static + WebSocket
 // ==========================================
+if (IS_PROD) {
+  const distDir = path.resolve(__dirname, 'dist');
+  app.use(express.static(distDir));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+// Vercel invokes the Express app as a function. The local HTTP/WebSocket
+// server below is only for running the app outside Vercel.
+export default app;
+
 async function startServer() {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
@@ -1080,12 +1092,6 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
   }
 
   server.listen(PORT, '0.0.0.0', () => {
@@ -1093,7 +1099,9 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Fatal error starting CINEVERSE server:', err);
-  process.exit(1);
-});
+if (process.env['VERCEL'] !== '1') {
+  startServer().catch((err) => {
+    console.error('Fatal error starting CINEVERSE server:', err);
+    process.exit(1);
+  });
+}
