@@ -70,9 +70,11 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
   }, [firebaseUser]);
 
   const loadRoomState = useCallback(
-    async (code: string) => {
+    async (code: string, options?: { silent?: boolean }) => {
       if (!firebaseUser) return;
-      setLoadingRoom(true);
+      if (!options?.silent) {
+        setLoadingRoom(true);
+      }
       setRoomError(null);
       try {
         const res = await authFetch(`/api/groups/${encodeURIComponent(code)}`);
@@ -87,9 +89,13 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
           setShowWinnerModal(true);
         }
       } catch {
-        setRoomError('Failed to connect to GroupSync room.');
+        if (!options?.silent) {
+          setRoomError('Failed to connect to GroupSync room.');
+        }
       } finally {
-        setLoadingRoom(false);
+        if (!options?.silent) {
+          setLoadingRoom(false);
+        }
       }
     },
     [firebaseUser],
@@ -107,19 +113,33 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
     }
   }, [roomCode, firebaseUser, loadRoomState]);
 
-  // Real-time WebSocket subscription when inside a room
+  // Real-time WebSocket subscription when inside a room, with silent polling fallback for serverless hosts (e.g. Vercel)
   useEffect(() => {
     if (!roomCode || !firebaseUser) return;
+    let wsConnected = false;
+    let disposed = false;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(
       `${protocol}//${window.location.host}/ws/groupsync?code=${encodeURIComponent(roomCode.toUpperCase())}`,
     );
 
+    ws.onopen = () => {
+      wsConnected = true;
+    };
+
+    ws.onclose = () => {
+      wsConnected = false;
+    };
+
+    ws.onerror = () => {
+      wsConnected = false;
+    };
+
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === 'room:update') {
-          loadRoomState(roomCode);
+          loadRoomState(roomCode, { silent: true });
         }
       } catch {
         // Ignore
@@ -132,8 +152,16 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
       }
     }, 25000);
 
+    const pollFallback = setInterval(() => {
+      if (!disposed && !wsConnected && document.visibilityState === 'visible') {
+        loadRoomState(roomCode, { silent: true });
+      }
+    }, 6000);
+
     return () => {
+      disposed = true;
       clearInterval(heartbeat);
+      clearInterval(pollFallback);
       ws.close();
     };
   }, [roomCode, firebaseUser, loadRoomState]);

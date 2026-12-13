@@ -26,7 +26,7 @@ export default function TmdbSetupBanner({ compact = false, contextLabel }: TmdbS
           <p className="max-w-2xl text-sm leading-relaxed text-[#C4C4CC]">
             CINEVERSE never fabricates movies, ratings, posters, or watch availability. To activate live TMDB films, series, trailers, regional Indian/world cinema catalogs, and legal watch providers, add{' '}
             <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-white">TMDB_API_KEY</code>{' '}
-            in AI Studio <strong>Settings &gt; Secrets</strong> (supports either a TMDB v3 API key or v4 Read Access Token) and restart the server.
+            in your deployment <strong>Environment Variables</strong> (or AI Studio <strong>Settings &gt; Secrets</strong>) and redeploy or restart the server.
           </p>
         </div>
       </div>

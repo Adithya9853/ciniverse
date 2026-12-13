@@ -166,7 +166,11 @@ export default function DiscoverPage() {
         }
 
         const res = await fetch(url);
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
+        if (!data) {
+          setCatalogError('Unable to reach CINEVERSE discovery service.');
+          return;
+        }
         if (res.status === 503 && data.error === 'TMDB_API_KEY_MISSING') {
           setTmdbUnavailable(true);
           setCatalogItems([]);
