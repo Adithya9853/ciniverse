@@ -1,11 +1,9 @@
 {
-  "projectId": "agile-region-bk4jk",
-  "appId": "1:998636651856:web:1b231faf8033d940311855",
-  "apiKey": "AIzaSyDlwRgELS61YTLGS2AhGZ3JcCGezvvYrmk",
-  "authDomain": "agile-region-bk4jk.firebaseapp.com",
-  "storageBucket": "agile-region-bk4jk.firebasestorage.app",
-  "messagingSenderId": "998636651856",
-  "measurementId": "",
-  "oAuthClientId": "998636651856-qfc9hte6viv07s6etgjkfkete1e394po.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "cineverse-f0efa",
+  "appId": "1:933782593038:web:96f387a0cad467eb54265f",
+  "apiKey": "AIzaSyApTsu4CaVK5XFsqGuEPpHe7IvD4xLGY70",
+  "authDomain": "cineverse-f0efa.firebaseapp.com",
+  "storageBucket": "cineverse-f0efa.firebasestorage.app",
+  "messagingSenderId": "933782593038",
+  "measurementId": "G-PEHYEVGLMG"
 }
