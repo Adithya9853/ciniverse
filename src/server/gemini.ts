@@ -507,7 +507,7 @@ ${input.actorHint ? `Actor/Creator hint: ${input.actorHint}` : ''}
 Important truthfulness rule:
 You do NOT have access to an exhaustive frame-by-frame video index of all cinema. Reason carefully from known filmography, famous scenes, visual hallmarks, costume/lighting cues, and metadata. Clearly note uncertainty when multiple films share similar imagery. Never invent fake titles.
 
-Return up to 6 plausible real movies or series ranked by confidence (0-100), along with a specific explanation of why the scene cues match.`;
+Return up to 4 plausible real movies or series ranked by confidence (0-100), with one concise explanation per title.`;
 
   const contents: Array<string | { inlineData: { mimeType: string; data: string } }> = [textPrompt];
   if (input.imageBase64 && input.imageMimeType) {
@@ -524,6 +524,7 @@ Return up to 6 plausible real movies or series ranked by confidence (0-100), alo
     contents,
     config: {
       responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: 'LOW' },
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -563,7 +564,7 @@ Return up to 6 plausible real movies or series ranked by confidence (0-100), alo
   });
 
   const resolved = await resolveVerifiedTmdbCandidates(
-    parsed.candidates.map((c) => ({
+    parsed.candidates.slice(0, 4).map((c) => ({
       title: c.title,
       year: c.year,
       mediaType: c.mediaType,
@@ -577,7 +578,7 @@ Return up to 6 plausible real movies or series ranked by confidence (0-100), alo
       'Scene Hunter reasons across film knowledge, plot/scene motifs, and visual frame cues verified against TMDB metadata (it is not an exhaustive video-frame index of all films).',
     tmdbConfigured: isTmdbConfigured(),
     matches: resolved,
-    rawCandidates: parsed.candidates,
+    rawCandidates: parsed.candidates.slice(0, 4),
   };
 }
 

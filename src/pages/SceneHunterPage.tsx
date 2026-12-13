@@ -17,6 +17,7 @@ export default function SceneHunterPage() {
   const [imageMimeType, setImageMimeType] = useState<'image/jpeg' | 'image/png' | 'image/webp' | null>(
     null,
   );
+  const [imageProcessing, setImageProcessing] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export default function SceneHunterPage() {
     rawCandidates: Array<{ title: string; year?: number; confidence: number; reason: string }>;
   } | null>(null);
 
-  const handleImageChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
@@ -40,17 +41,45 @@ export default function SceneHunterPage() {
       return;
     }
     setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      const commaIdx = dataUrl.indexOf(',');
-      if (commaIdx > -1) {
-        setPreviewUrl(dataUrl);
-        setImageBase64(dataUrl.slice(commaIdx + 1));
-        setImageMimeType(file.type as 'image/jpeg' | 'image/png' | 'image/webp');
-      }
-    };
-    reader.readAsDataURL(file);
+    setImageProcessing(true);
+    try {
+      const sourceDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read image.'));
+        reader.onerror = () => reject(reader.error || new Error('Could not read image.'));
+        reader.readAsDataURL(file);
+      });
+      const optimizedDataUrl = await new Promise<string>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => {
+          const maxDimension = 1440;
+          const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('Could not prepare image.'));
+            return;
+          }
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        image.onerror = () => reject(new Error('Could not decode image.'));
+        image.src = sourceDataUrl;
+      });
+      const commaIdx = optimizedDataUrl.indexOf(',');
+      if (commaIdx < 0) throw new Error('Could not prepare image.');
+      setPreviewUrl(optimizedDataUrl);
+      setImageBase64(optimizedDataUrl.slice(commaIdx + 1));
+      setImageMimeType('image/jpeg');
+    } catch {
+      setErrorMsg('Could not prepare that screenshot. Try another JPG, PNG, or WebP image.');
+    } finally {
+      setImageProcessing(false);
+      e.target.value = '';
+    }
   };
 
   const clearImage = () => {
@@ -174,11 +203,13 @@ export default function SceneHunterPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || imageProcessing}
                 className="ml-auto inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-[#F5F5F7] px-6 py-2.5 text-xs font-semibold tracking-[0.16em] text-[#060608] hover:opacity-90 disabled:opacity-50"
               >
                 <Search size={14} />
-                <span>{loading ? 'TRACING SCENE...' : 'HUNT THIS SCENE'}</span>
+                <span>
+                  {imageProcessing ? 'PREPARING FRAME...' : loading ? 'TRACING SCENE...' : 'HUNT THIS SCENE'}
+                </span>
               </button>
             </div>
           </form>
