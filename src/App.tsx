@@ -4,6 +4,7 @@ import BackgroundAudio from './components/BackgroundAudio.tsx';
 import CinematicIntro from './components/CinematicIntro.tsx';
 import CommandSearchModal from './components/CommandSearchModal.tsx';
 import GlobalBackground from './components/GlobalBackground.tsx';
+import MouseEffects from './components/MouseEffects.tsx';
 import Navbar from './components/Navbar.tsx';
 import VaultBackground from './components/VaultBackground.tsx';
 import { AuthProvider } from './context/AuthContext.tsx';
@@ -79,6 +80,16 @@ function AppShell() {
       <CommandSearchModal />
       <BackgroundAudio />
       <CinematicIntro key={introKey} replayKey={introKey} />
+      <div className="pointer-events-none fixed inset-0 z-[100] overflow-hidden">
+        <MouseEffects
+          color="#FFE08A"
+          interactionMode="sniper"
+          duration={0.38}
+          effectSize={72}
+          strokeWidth={1.5}
+          showLabel={false}
+        />
+      </div>
     </div>
   );
 }
