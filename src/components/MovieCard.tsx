@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Bookmark, Check, Film, Star, Tv, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useRouter } from '../lib/router.tsx';
@@ -19,11 +20,25 @@ export default function MovieCard({ media, reason, onAddToGroup, compact = false
   const { navigate } = useRouter();
   const { isInWatchlist, toggleWatchlistItem } = useAuth();
   const saved = isInWatchlist(media.id, media.mediaType);
+  const [watchlistError, setWatchlistError] = useState<string | null>(null);
+  const [savingWatchlist, setSavingWatchlist] = useState(false);
   const poster = tmdbImageUrl(media.posterPath, 'w500');
   const year = media.releaseDate ? media.releaseDate.slice(0, 4) : null;
 
   const openDetail = () => {
     navigate(`/title/${media.mediaType}/${media.id}`);
+  };
+
+  const handleWatchlistToggle = async () => {
+    setSavingWatchlist(true);
+    setWatchlistError(null);
+    try {
+      await toggleWatchlistItem(media);
+    } catch (error) {
+      setWatchlistError(error instanceof Error ? error.message : 'Could not update your watchlist.');
+    } finally {
+      setSavingWatchlist(false);
+    }
   };
 
   return (
@@ -110,7 +125,9 @@ export default function MovieCard({ media, reason, onAddToGroup, compact = false
         <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
           <button
             type="button"
-            onClick={() => toggleWatchlistItem(media)}
+            onClick={handleWatchlistToggle}
+            disabled={savingWatchlist}
+            aria-busy={savingWatchlist}
             className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border px-2.5 py-1 text-[11px] font-medium tracking-[0.1em] transition-colors ${
               saved
                 ? 'border-emerald-300/35 bg-emerald-400/15 text-emerald-100'
@@ -118,7 +135,7 @@ export default function MovieCard({ media, reason, onAddToGroup, compact = false
             }`}
           >
             {saved ? <Check size={13} /> : <Bookmark size={13} />}
-            <span>{saved ? 'SAVED' : 'WATCHLIST'}</span>
+            <span>{savingWatchlist ? 'SAVING…' : saved ? 'SAVED' : 'WATCHLIST'}</span>
           </button>
 
           {onAddToGroup ? (
@@ -140,6 +157,11 @@ export default function MovieCard({ media, reason, onAddToGroup, compact = false
             </button>
           )}
         </div>
+        {watchlistError && (
+          <p role="status" className="mt-2 text-[11px] leading-snug text-amber-200">
+            {watchlistError}
+          </p>
+        )}
       </div>
     </article>
   );

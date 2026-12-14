@@ -230,8 +230,8 @@ export default function MovieDnaPage() {
       setMatches(data.matches || []);
       setSuggestedTitles(data.suggestedTitles || []);
       await refreshAccount();
-    } catch {
-      setErrorMsg('Failed to synthesize Movie DNA.');
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Failed to synthesize Movie DNA.');
     } finally {
       setGenerating(false);
     }

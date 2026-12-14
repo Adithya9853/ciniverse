@@ -64,6 +64,8 @@ export default function ProfilePage() {
         watchRegion: selectedRegion,
       });
       setSavedMsg('Preferences saved.');
+    } catch (error) {
+      setSavedMsg(error instanceof Error ? error.message : 'Could not save preferences. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -296,7 +298,11 @@ export default function ProfilePage() {
               >
                 {saving ? 'SAVING...' : 'SAVE PREFERENCES'}
               </button>
-              {savedMsg && <span className="text-xs text-emerald-200">{savedMsg}</span>}
+              {savedMsg && (
+                <span role="status" className={`text-xs ${savedMsg === 'Preferences saved.' ? 'text-emerald-200' : 'text-amber-200'}`}>
+                  {savedMsg}
+                </span>
+              )}
             </div>
           </form>
         </section>

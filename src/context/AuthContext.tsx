@@ -250,7 +250,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (res.ok) {
         await refreshLibrary();
+        return;
       }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Could not update your watchlist. Please try again.');
     },
     [libraryEntries, refreshLibrary],
   );

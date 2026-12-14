@@ -139,6 +139,7 @@ export default function DiscoverPage() {
   const [groupTargetMedia, setGroupTargetMedia] = useState<TmdbMediaSummary | null>(null);
   const [userRooms, setUserRooms] = useState<Array<{ id: number; code: string; name: string }>>([]);
   const [groupStatusMsg, setGroupStatusMsg] = useState<string | null>(null);
+  const [loadingUserRooms, setLoadingUserRooms] = useState(false);
 
   const fetchCatalog = useCallback(
     async (targetPage: number, append: boolean) => {
@@ -298,18 +299,25 @@ export default function DiscoverPage() {
       return;
     }
     setGroupTargetMedia(media);
-    setGroupStatusMsg(null);
+    setGroupStatusMsg('Loading your GroupSync rooms…');
+    setLoadingUserRooms(true);
     try {
       const res = await authFetch('/api/groups');
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load your GroupSync rooms.');
       setUserRooms(data.rooms || []);
-    } catch {
+      setGroupStatusMsg(null);
+    } catch (error) {
       setUserRooms([]);
+      setGroupStatusMsg(error instanceof Error ? error.message : 'Could not load your GroupSync rooms.');
+    } finally {
+      setLoadingUserRooms(false);
     }
   };
 
   const sendToGroupRoom = async (roomCode: string) => {
     if (!groupTargetMedia) return;
+    setGroupStatusMsg(`Adding ${groupTargetMedia.title}…`);
     try {
       const res = await authFetch(`/api/groups/${encodeURIComponent(roomCode)}/suggestions`, {
         method: 'POST',
@@ -960,7 +968,9 @@ export default function DiscoverPage() {
               Adding <strong className="text-white">{groupTargetMedia.title}</strong> to a live room:
             </p>
             <div className="mt-4 space-y-2">
-              {userRooms.length === 0 ? (
+              {loadingUserRooms ? (
+                <p role="status" className="text-xs text-[#A1A1AA]">Loading your rooms…</p>
+              ) : userRooms.length === 0 ? (
                 <p className="text-xs text-[#A1A1AA]">
                   You have not joined a GroupSync room yet. Create or join one on the GroupSync page.
                 </p>
@@ -979,7 +989,9 @@ export default function DiscoverPage() {
               )}
             </div>
             {groupStatusMsg && (
-              <p className="mt-3 text-xs text-emerald-200">{groupStatusMsg}</p>
+              <p role="status" className={`mt-3 text-xs ${groupStatusMsg.startsWith('Suggested') ? 'text-emerald-200' : 'text-amber-200'}`}>
+                {groupStatusMsg}
+              </p>
             )}
           </div>
         </div>
