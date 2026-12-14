@@ -552,6 +552,19 @@ export async function listUserGroupRooms(userId: number) {
   }
 }
 
+export async function deleteGroupRoom(roomId: number, ownerId: number) {
+  try {
+    const [deleted] = await db
+      .delete(groupRooms)
+      .where(and(eq(groupRooms.id, roomId), eq(groupRooms.ownerId, ownerId)))
+      .returning({ id: groupRooms.id });
+    return Boolean(deleted);
+  } catch (error) {
+    console.error('Database failure in deleteGroupRoom:', error);
+    throw new Error('Failed to delete GroupSync room.', { cause: error });
+  }
+}
+
 export async function getGroupSharedWatchlistItems(userId: number) {
   try {
     const memberships = await db

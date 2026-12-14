@@ -41,6 +41,7 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [hubError, setHubError] = useState<string | null>(null);
   const [busyHub, setBusyHub] = useState(false);
+  const [deletingRoomCode, setDeletingRoomCode] = useState<string | null>(null);
 
   const [roomState, setRoomState] = useState<GroupRoomStateDto | null>(null);
   const [loadingRoom, setLoadingRoom] = useState(false);
@@ -226,6 +227,30 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
       navigate(`/groups/${clean}`);
     } finally {
       setBusyHub(false);
+    }
+  };
+
+  const handleDeleteRoom = async (room: GroupRoomListItem) => {
+    const confirmed = window.confirm(
+      `Delete “${room.name}”? This removes the room, its suggestions, votes, and shared watchlist for everyone.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingRoomCode(room.code);
+    setHubError(null);
+    try {
+      const res = await authFetch(`/api/groups/${encodeURIComponent(room.code)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Could not delete this room.');
+      }
+      setRooms((current) => current.filter((item) => item.code !== room.code));
+    } catch (error) {
+      setHubError(error instanceof Error ? error.message : 'Could not delete this room.');
+    } finally {
+      setDeletingRoomCode(null);
     }
   };
 
@@ -797,14 +822,16 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {rooms.map((r) => (
-                <button
+                <article
                   key={r.id}
-                  type="button"
-                  onClick={() => navigate(`/groups/${r.code}`)}
-                  className="flex flex-col justify-between rounded-md border border-white/12 bg-[#08090E]/80 p-5 text-left transition-colors hover:border-white/30 hover:bg-[#0C0E16]/90"
+                  className="flex flex-col justify-between rounded-md border border-white/12 bg-[#08090E]/80 p-5 transition-colors hover:border-white/30 hover:bg-[#0C0E16]/90"
                 >
-                  <div>
-                    <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/groups/${r.code}`)}
+                    className="text-left"
+                  >
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-xs tracking-[0.16em] text-[#A1A1AA]">
                         {r.code}
                       </span>
@@ -813,12 +840,26 @@ export default function GroupSyncPage({ roomCode }: { roomCode?: string }) {
                       </span>
                     </div>
                     <h3 className="mt-2 font-display text-2xl text-white">{r.name}</h3>
-                  </div>
-                  <p className="mt-4 text-xs text-[#A1A1AA]">
-                    {r.memberCount} member{r.memberCount === 1 ? '' : 's'} • {r.suggestionCount} suggestion
-                    {r.suggestionCount === 1 ? '' : 's'}
-                  </p>
-                </button>
+                    <p className="mt-4 text-xs text-[#A1A1AA]">
+                      {r.memberCount} member{r.memberCount === 1 ? '' : 's'} • {r.suggestionCount} suggestion
+                      {r.suggestionCount === 1 ? '' : 's'}
+                    </p>
+                    <span className="mt-4 inline-block text-[10px] font-semibold tracking-[0.16em] text-[#D4D4DC]">
+                      OPEN ROOM →
+                    </span>
+                  </button>
+                  {r.isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRoom(r)}
+                      disabled={deletingRoomCode === r.code}
+                      className="mt-4 inline-flex min-h-9 items-center justify-center gap-2 self-start rounded-sm border border-red-300/25 px-3 text-[10px] font-semibold tracking-[0.14em] text-red-200 transition-colors hover:border-red-300/60 hover:bg-red-400/10 disabled:opacity-50"
+                    >
+                      <Trash2 size={13} />
+                      {deletingRoomCode === r.code ? 'DELETING…' : 'DELETE ROOM'}
+                    </button>
+                  )}
+                </article>
               ))}
             </div>
           )}

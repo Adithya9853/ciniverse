@@ -6,6 +6,7 @@ import {
   assertRoomMembership,
   clearGroupRoomSuggestions,
   createGroupRoom,
+  deleteGroupRoom,
   deleteLibraryEntry,
   getChallengesForUser,
   getGroupRoomStateByCode,
@@ -566,6 +567,37 @@ export function createApiApp(options: ApiAppOptions = {}) {
     } catch (error) {
       console.error('Error loading room state:', error);
       res.status(500).json({ error: 'Failed to load GroupSync room.' });
+    }
+  });
+
+  app.delete('/api/groups/:code', requireAuth, async (req: AuthRequest, res: Response) => {
+    const code = req.params.code.trim().toUpperCase();
+    try {
+      const user = await getOrCreateUser({
+        uid: req.user!.uid,
+        email: req.user!.email,
+        name: req.user!.name,
+        picture: req.user!.picture,
+      });
+      const state = await getGroupRoomStateByCode(code, user.id);
+      if (!state) {
+        res.status(404).json({ error: 'GroupSync room not found.' });
+        return;
+      }
+      if (!state.isOwner) {
+        res.status(403).json({ error: 'Only the room host can delete this room.' });
+        return;
+      }
+      const deleted = await deleteGroupRoom(state.room.id, user.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'GroupSync room not found.' });
+        return;
+      }
+      await notifyRoomUpdate(code);
+      res.status(204).end();
+    } catch (error) {
+      console.error('Error deleting GroupSync room:', error);
+      res.status(500).json({ error: 'Failed to delete GroupSync room.' });
     }
   });
 
