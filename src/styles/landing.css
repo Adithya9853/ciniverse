@@ -32,3 +32,35 @@
 .cine-headline {
   text-wrap: balance;
 }
+
+.film-reel-perspective {
+  perspective: 1100px;
+  perspective-origin: center 48%;
+  transform-style: preserve-3d;
+}
+
+.film-reel-ring {
+  transform-style: preserve-3d;
+  animation: film-reel-spin 52s linear infinite;
+  will-change: transform;
+}
+
+.film-reel-card {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+@keyframes film-reel-spin {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-reel-ring {
+    animation: none;
+  }
+}

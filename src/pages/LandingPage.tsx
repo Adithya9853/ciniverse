@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react"
 import ParticleText from "../components/ParticleText"
+import HomeFilmReel from "../components/HomeFilmReel"
 import LandingHero from "../components/LandingHero"
 import { useRouter } from "../lib/router"
 
@@ -69,6 +70,8 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      <HomeFilmReel />
 
       <section
         aria-labelledby="cineverse-wordmark"

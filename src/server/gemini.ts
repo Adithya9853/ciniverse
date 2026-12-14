@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { MediaType, SpoilerLevel, TmdbMediaDetail, TmdbMediaSummary } from '../types/cineverse.ts';
 import {
   getDiscoverCatalog,
@@ -524,7 +524,7 @@ Return up to 4 plausible real movies or series ranked by confidence (0-100), wit
     contents,
     config: {
       responseMimeType: 'application/json',
-      thinkingConfig: { thinkingLevel: 'LOW' },
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseSchema: {
         type: Type.OBJECT,
         properties: {
