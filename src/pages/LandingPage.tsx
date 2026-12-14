@@ -1,4 +1,5 @@
 import type { MouseEvent } from "react"
+import ParticleText from "../components/ParticleText"
 import LandingHero from "../components/LandingHero"
 import { useRouter } from "../lib/router"
 
@@ -66,6 +67,33 @@ export default function LandingPage() {
               </a>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="cineverse-wordmark"
+        className="overflow-hidden border-t border-white/[0.08] bg-[#050609]/80 px-4 py-8 backdrop-blur-sm sm:px-8 sm:py-10"
+      >
+        <h2 id="cineverse-wordmark" className="sr-only">
+          CINIVERSE
+        </h2>
+        <div className="mx-auto h-[clamp(180px,28vw,320px)] max-w-7xl">
+          <ParticleText
+            text="CINIVERSE"
+            colors={["#FFFFFF", "#F9731A", "#7DD3FC"]}
+            mode="onEnter"
+            replay={false}
+            position="middle"
+            particleSize={10}
+            particleCount={28}
+            mouseEnabled
+            mouseRadius={105}
+            mouseForce={18}
+            fontSize={260}
+            autoFit
+            transition={{ type: "tween", duration: 1.8, ease: "easeOut" }}
+            style={{ minWidth: 0, minHeight: 0 }}
+          />
         </div>
       </section>
 
